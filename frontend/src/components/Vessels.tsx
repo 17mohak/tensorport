@@ -8,11 +8,11 @@ const GLOBE_RADIUS = 10;
 const MAX_VESSELS = 20000;
 
 function latLngToVector3(lat: number, lng: number, radius = GLOBE_RADIUS) {
-  const phi = (90 - lat) * (Math.PI / 180);
-  const theta = (lng + 180) * (Math.PI / 180);
-  const x = -(radius * Math.sin(phi) * Math.cos(theta));
-  const z = radius * Math.sin(phi) * Math.sin(theta);
-  const y = radius * Math.cos(phi);
+  const latRad = lat * (Math.PI / 180);
+  const lonRad = lng * (Math.PI / 180);
+  const x = radius * Math.cos(latRad) * Math.sin(lonRad);
+  const y = radius * Math.sin(latRad);
+  const z = radius * Math.cos(latRad) * Math.cos(lonRad);
   return new THREE.Vector3(x, y, z);
 }
 
@@ -49,8 +49,11 @@ export function Vessels({ onSelectVessel }: { onSelectVessel: (data: VesselData 
 
     eventSource.onmessage = (event) => {
       try {
+        if (!event.data) return;
         const data = JSON.parse(event.data);
-        const vessels: VesselData[] = Array.isArray(data) ? data : [data];
+        if (!data) return;
+        
+        const vessels: VesselData[] = Array.isArray(data) ? data : (data.vessels || [data]);
         
         let needsUpdate = false;
         

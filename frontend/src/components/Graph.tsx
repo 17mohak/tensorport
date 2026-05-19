@@ -7,11 +7,11 @@ import { Line } from '@react-three/drei';
 const GLOBE_RADIUS = 10;
 
 function latLngToVector3(lat: number, lng: number, radius = GLOBE_RADIUS) {
-  const phi = (90 - lat) * (Math.PI / 180);
-  const theta = (lng + 180) * (Math.PI / 180);
-  const x = -(radius * Math.sin(phi) * Math.cos(theta));
-  const z = radius * Math.sin(phi) * Math.sin(theta);
-  const y = radius * Math.cos(phi);
+  const latRad = lat * (Math.PI / 180);
+  const lonRad = lng * (Math.PI / 180);
+  const x = radius * Math.cos(latRad) * Math.sin(lonRad);
+  const y = radius * Math.sin(latRad);
+  const z = radius * Math.cos(latRad) * Math.cos(lonRad);
   return new THREE.Vector3(x, y, z);
 }
 
@@ -36,8 +36,12 @@ export function Graph() {
         const res = await fetch('http://localhost:8080/api/graph');
         if (res.ok) {
           const data = await res.json();
-          setNodes(data.nodes || []);
-          setEdges(data.edges || []);
+          if (data && Array.isArray(data.nodes)) {
+            setNodes(data.nodes);
+          }
+          if (data && Array.isArray(data.edges)) {
+            setEdges(data.edges);
+          }
         }
       } catch (err) {
         console.error('Error fetching graph data', err);
