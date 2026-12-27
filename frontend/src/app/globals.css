@@ -304,9 +304,10 @@ dd, td { font-family: var(--face), sans-serif; font-variant-numeric: tabular-num
 .ships { position: absolute; z-index: 2; left: 278px; right: 302px; bottom: 178px; height: 48px; background: #000; display: flex; justify-content: center; align-items: center; gap: 16px; font-size: 12.5px; white-space: nowrap; }
 .types { display: flex; gap: 13px; }
 .types button { display: flex; align-items: center; gap: 5px; }
-.types button[aria-pressed="false"] { color: var(--dim); text-decoration: line-through; }
-.types button[aria-pressed="false"] .glyph { opacity: 0.35; }
-.glyph { width: 16px; height: 16px; flex: none; }
+.types button { color: var(--mid); }
+.types button:hover { color: #fff; }
+.types button[aria-pressed="true"] { color: #fff; text-decoration: underline; text-decoration-color: #fff; text-underline-offset: 4px; }
+.glyph { width: 20px; height: 16px; flex: none; }
 .ships .steps { width: 116px; }
 .ships .one { color: var(--dim); }
 @media (min-width: 900px) and (max-width: 1420px) { .ships { gap: 12px; font-size: 12px; } .types { gap: 10px; } .ships .one { display: none; } }

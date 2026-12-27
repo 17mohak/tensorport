@@ -5,10 +5,10 @@ import { SOURCES } from "@/lib/money";
 import { SHIPS } from "@/lib/ships";
 import { Mark } from "./Mark";
 
-type Props = { run: Run; ship: number; day: number; world: World; coloured: boolean; box: RefObject<HTMLDivElement | null>; close: () => void };
+type Props = { run: Run; ship: number; day: number; world: World; box: RefObject<HTMLDivElement | null>; close: () => void };
 
 /** Follows one ship. Everything is worked out for the day on the clock, so it never goes stale. */
-export function ShipCard({ run, ship, day, world, coloured, box, close }: Props) {
+export function ShipCard({ run, ship, day, world, box, close }: Props) {
   let leg = -1, first = Infinity;
   for (let i = 0; i < run.legShip.length; i++) {
     if (run.legShip[i] !== ship) continue;
@@ -22,7 +22,7 @@ export function ShipCard({ run, ship, day, world, coloured, box, close }: Props)
     <div ref={box} className={`ship${leg < 0 ? " ended" : ""}`} data-lon={leg >= 0 ? lon : undefined} data-lat={leg >= 0 ? lat : undefined}>
       <div>
         <button type="button" onClick={close} aria-label="Close ship details">×</button>
-        <h3><Mark type={type} coloured={coloured} />{SHIPS[type].name}</h3>
+        <h3><Mark type={type} />{SHIPS[type].name}</h3>
         <p>{world.zones[run.shipFrom[ship]]} to {world.zones[run.shipTo[ship]]}</p>
         <p>{state}</p>
         {run.closed.length > 0 && <p>{Math.abs(nm) < 1 && Math.abs(days) < 0.05 ? "Not affected" : `${Math.abs(nm) < 1 ? "" : `${nm.toLocaleString("en-GB")} nm and `}${days.toFixed(1)} days longer`}</p>}

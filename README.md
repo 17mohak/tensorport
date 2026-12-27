@@ -61,7 +61,7 @@ cd frontend && npm test && npm run lint && npm run typecheck
 | Voyages | Counts say how many ships passed, not where they were going. The model picks the voyages closest to a simple trade pattern that still add up to the counts: a maximum-entropy fit, solved by Newton's method on 28 unknowns per ship type | `Calibrator` |
 | Simulation | Discrete events: departures, arrivals, canal queues. Each ship takes whichever is sooner, a detour or the wait. The same seed gives the same ships | `Simulator` |
 | Range | Nine runs with other seeds and settings; the range is the middle of them | `Study`, `Ensemble` |
-| Page | WebGL 2, no libraries. Globe and map are one sheet whose curvature goes from 1 to 0. The ring round the globe unrolls with it into a ruler of longitudes. A ship is a few legs along a track, so the graphics card works out every position and you can scrub freely | `frontend/src/lib` |
+| Page | WebGL 2, no libraries. Globe and map are one sheet whose curvature goes from 1 to 0. The ring round the globe unrolls with it into a ruler of longitudes. A ship is a few legs along a track, so the graphics card works out every position, and the trail behind it, and you can scrub freely. Tracks are tidied for drawing only (`tidy.ts`): shortcuts into port where no land is in the way, and rounded corners | `frontend/src/lib` |
 
 The API: `GET /api/run?close=1,4&days=30&share=100&speed=0&seed=7`, `/api/range` with the same parameters, `/api/today`, `/api/now`, `/api/live`, `/api/health`.
 

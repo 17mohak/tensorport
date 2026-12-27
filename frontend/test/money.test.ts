@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cargoOnShip, flat, fuelBill, lateGoods, SOURCES, sums } from "../src/lib/money.ts";
 import { dollars } from "../src/lib/format.ts";
-import { OUTLINES, SHIPS } from "../src/lib/ships.ts";
+import { SHIPS } from "../src/lib/ships.ts";
 
 test("the fuel bill is tonnes times the dated price", () => {
   assert.deepEqual(fuelBill(flat(1000)), { low: 642_000, mid: 776_000, high: 827_000 });
@@ -31,8 +31,7 @@ test("dollars read as words", () => {
   assert.equal(dollars(54_321), "$54,000");
 });
 
-test("each ship type has its own shape and colour, and none is red", () => {
-  assert.equal(new Set(OUTLINES).size, SHIPS.length);
+test("each ship type has its own colour, and none is red", () => {
   assert.equal(new Set(SHIPS.map((s) => s.colour)).size, SHIPS.length);
   for (const { colour } of SHIPS) {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16));

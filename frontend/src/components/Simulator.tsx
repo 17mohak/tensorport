@@ -8,7 +8,6 @@ import { date, mean } from "@/lib/format";
 import { Globe, type Frame } from "@/lib/globe";
 import { sums } from "@/lib/money";
 import { project, RAD } from "@/lib/project";
-import { ALL_TYPES } from "@/lib/ships";
 import type { Facts } from "@/lib/facts";
 import { Bezel, type BezelHandle } from "./Bezel";
 import { Controls } from "./Controls";
@@ -61,8 +60,9 @@ export function Simulator({ facts }: { facts: Facts }) {
   const [range, setRange] = useState<{ key: string; range: Range } | null>(null);
   const [live, setLive] = useState<Live | null>(null);
   const [now, setNow] = useState<Now | null>(null);
-  const [shown, setShown] = useState(ALL_TYPES);
-  const [coloured, setColoured] = useState(true);
+  /** Ship types picked to be drawn in colour, and the one pointed at. One bit each. */
+  const [lit, setLit] = useState(0);
+  const [tried, setTried] = useState(0);
   const [working, setWorking] = useState(false);
   const [day, setDay] = useState(0);
   const [pace, setPace] = useState(0);
@@ -207,10 +207,9 @@ export function Simulator({ facts }: { facts: Facts }) {
 
   useEffect(() => {
     if (!globe.current) return;
-    globe.current.shown = shown;
-    globe.current.coloured = coloured;
+    globe.current.lit = lit | tried;
     globe.current.redraw();
-  }, [shown, coloured, statics]);
+  }, [lit, tried, statics]);
 
   // new marks appear after a render, so place them once more
   useEffect(() => globe.current?.redraw(), [statics, live, leg, flat, stage]);
@@ -455,7 +454,7 @@ export function Simulator({ facts }: { facts: Facts }) {
           </a>
         ))}
         {run && leg?.key === run.key && statics && (
-          <ShipCard run={run} ship={leg.ship} day={day} world={statics.world} coloured={coloured} box={card} close={() => setLeg(null)} />
+          <ShipCard run={run} ship={leg.ship} day={day} world={statics.world} box={card} close={() => setLeg(null)} />
         )}
       </div>
 
@@ -470,7 +469,7 @@ export function Simulator({ facts }: { facts: Facts }) {
       {run?.closed.length
         ? <Figures run={run} range={shownRange} moves={moves} watch={watch} onWatch={(gate) => setWatched({ key: run.key, gate })} onWorkings={() => setWorking(true)} />
         : <Today now={now} live={live} world={statics?.world ?? null} onWorkings={() => setWorking(true)} />}
-      <Legend shown={shown} coloured={coloured} marks={run?.oneMarkIs ?? null} onShown={setShown} onColoured={setColoured} />
+      <Legend lit={lit} marks={run?.oneMarkIs ?? null} onLit={setLit} onTry={setTried} />
       <Timeline run={run} day={day} pace={pace} name={cps?.[watch - 1]?.name ?? ""} gate={watch}
         onSeek={seek} onPace={setPace} onPlay={togglePlay} />
       </div>
