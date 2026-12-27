@@ -2,23 +2,17 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import * as THREE from 'three';
-import { Line } from '@react-three/drei';
+import { latLngToGlobe } from '@/utils/data-bridge';
 
 const GLOBE_RADIUS = 10;
 
-function latLngToVector3(lat: number, lng: number, radius = GLOBE_RADIUS) {
-  const latRad = lat * (Math.PI / 180);
-  const lonRad = lng * (Math.PI / 180);
-  const x = radius * Math.cos(latRad) * Math.sin(lonRad);
-  const y = radius * Math.sin(latRad);
-  const z = radius * Math.cos(latRad) * Math.cos(lonRad);
-  return new THREE.Vector3(x, y, z);
-}
-
 interface Node {
   id: string;
-  lat: number;
-  lng: number;
+  lat?: number;
+  lng?: number;
+  latitude?: number;
+  longitude?: number;
+  lon?: number;
 }
 
 interface Edge {
@@ -33,63 +27,51 @@ export function Graph() {
   useEffect(() => {
     async function fetchData() {
       try {
-        const res = await fetch('http://localhost:8080/api/graph');
+        const res = await fetch('/api/graph');
         if (res.ok) {
           const data = await res.json();
-          if (data && Array.isArray(data.nodes)) {
-            setNodes(data.nodes);
-          }
-          if (data && Array.isArray(data.edges)) {
-            setEdges(data.edges);
-          }
+          if (data && Array.isArray(data.nodes)) setNodes(data.nodes);
+          if (data && Array.isArray(data.edges)) setEdges(data.edges);
         }
       } catch (err) {
-        console.error('Error fetching graph data', err);
+        console.warn('Network error fetching graph data (API may be offline):', err);
       }
     }
     fetchData();
   }, []);
 
-  const lines = useMemo(() => {
-    const nodeMap = new Map<string, THREE.Vector3>();
-    nodes.forEach(n => {
-      nodeMap.set(n.id, latLngToVector3(n.lat, n.lng));
+  const lineGeometry = useMemo(() => {
+    const positions: number[] = [];
+
+    edges.forEach((e) => {
+      const srcNode = nodes.find((n) => n.id === e.source);
+      const tgtNode = nodes.find((n) => n.id === e.target);
+      if (!srcNode || !tgtNode) return;
+
+      const srcLat = srcNode.lat ?? srcNode.latitude;
+      const srcLon = srcNode.lon ?? srcNode.longitude ?? srcNode.lng;
+      const tgtLat = tgtNode.lat ?? tgtNode.latitude;
+      const tgtLon = tgtNode.lon ?? tgtNode.longitude ?? tgtNode.lng;
+
+      if (srcLat == null || srcLon == null || tgtLat == null || tgtLon == null) return;
+
+      const [sx, sy, sz] = latLngToGlobe(srcLat as number, srcLon as number, GLOBE_RADIUS);
+      const [tx, ty, tz] = latLngToGlobe(tgtLat as number, tgtLon as number, GLOBE_RADIUS);
+
+      if (!Number.isFinite(sx) || !Number.isFinite(tx)) return;
+
+      positions.push(sx, sy, sz, tx, ty, tz);
     });
 
-    const segments: THREE.Vector3[][] = [];
-    edges.forEach(e => {
-      const src = nodeMap.get(e.source);
-      const tgt = nodeMap.get(e.target);
-      if (src && tgt) {
-        // Simple straight lines between ports, curved lines could be done via splines but straight is faster for many
-        segments.push([src, tgt]);
-      }
-    });
-    return segments;
+    const geom = new THREE.BufferGeometry();
+    const arr = new Float32Array(positions);
+    geom.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    return geom;
   }, [nodes, edges]);
 
   return (
-    <group>
-      {nodes.map(n => {
-        const pos = latLngToVector3(n.lat, n.lng);
-        return (
-          <mesh key={n.id} position={pos}>
-            <sphereGeometry args={[0.08, 8, 8]} />
-            <meshBasicMaterial color="#ff0055" />
-          </mesh>
-        );
-      })}
-      
-      {lines.map((points, i) => (
-        <Line 
-          key={i} 
-          points={points} 
-          color="#ffffff" 
-          opacity={0.15} 
-          transparent 
-          lineWidth={0.5} 
-        />
-      ))}
-    </group>
+    <lineSegments geometry={lineGeometry}>
+      <lineBasicMaterial color="#00ffff" transparent opacity={0.3} />
+    </lineSegments>
   );
 }

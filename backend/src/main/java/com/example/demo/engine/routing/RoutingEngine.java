@@ -4,7 +4,12 @@ import com.example.demo.engine.disruption.DisruptionEngine;
 import com.example.demo.engine.graph.MaritimeGraph;
 import com.example.demo.engine.model.RouteResult;
 import com.example.demo.engine.model.Vessel;
+import com.example.demo.engine.model.Vessel.KinematicState;
 import com.example.demo.engine.pathfinding.AStarPathfinder;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
 
 import java.time.Instant;
 import java.util.*;
@@ -24,7 +29,10 @@ import java.util.concurrent.atomic.AtomicLong;
  * The {@link AStarPathfinder} is stateless and reentrant, so all
  * virtual threads share a single instance safely.
  */
+// Bean created in RoutingEngineConfig — not @Component to avoid duplicate bean registration.
 public final class RoutingEngine implements AutoCloseable {
+
+    private static final Logger log = LoggerFactory.getLogger(RoutingEngine.class);
 
     private final MaritimeGraph graph;
     private final DisruptionEngine disruptionEngine;
@@ -41,6 +49,9 @@ public final class RoutingEngine implements AutoCloseable {
 
     /** Diagnostics: total computation time in ms. */
     private final AtomicLong totalComputeTimeMs;
+
+    /** Diagnostics: simulation ticks executed. */
+    private final AtomicLong simulationTickCount;
 
     /** Max concurrent computations (soft limit for backpressure). */
     private final Semaphore computeSemaphore;
@@ -60,6 +71,7 @@ public final class RoutingEngine implements AutoCloseable {
         this.vessels = new ConcurrentHashMap<>();
         this.totalRoutesComputed = new AtomicLong();
         this.totalComputeTimeMs = new AtomicLong();
+        this.simulationTickCount = new AtomicLong();
         this.computeSemaphore = new Semaphore(maxConcurrentRoutes);
     }
 
@@ -226,6 +238,89 @@ public final class RoutingEngine implements AutoCloseable {
                 new BulkRouteResult(Map.of(), 0, 0, 0));
     }
 
+    // ══════════════════════════════════════════════════════════════════
+    //  KINEMATIC SIMULATION LOOP
+    // ══════════════════════════════════════════════════════════════════
+
+    /**
+     * The simulation tick — invoked by Spring's task scheduler every
+     * 1000ms (1 second of wall-clock time = 1 second of simulated time).
+     * <p>
+     * Iterates every vessel in the {@link ConcurrentHashMap} and advances
+     * it along its great-circle path using {@link Vessel#advanceTick(double)}.
+     * <p>
+     * Thread-safety guarantees:
+     * <ul>
+     *   <li>{@code ConcurrentHashMap.forEach} is weakly consistent —
+     *       it never throws {@code ConcurrentModificationException},
+     *       even if vessels are added/removed concurrently.</li>
+     *   <li>Each vessel's {@code advanceTick} writes to an
+     *       {@code AtomicReference<KinematicState>}, which is
+     *       atomically visible to SSE controller reads.</li>
+     *   <li>If a route is being recalculated concurrently on a virtual
+     *       thread, {@code advanceTick} safely reads the current
+     *       (possibly stale) route — the next tick will pick up
+     *       the new route after the atomic swap.</li>
+     * </ul>
+     */
+    @Scheduled(fixedRate = 1000)
+    public void simulationTick() {
+        long tickNum = simulationTickCount.incrementAndGet();
+        long startNanos = System.nanoTime();
+
+        // ConcurrentHashMap.forEach is weakly consistent —
+        // safe with concurrent add/remove/route-swap operations.
+        vessels.forEach((id, vessel) -> {
+            try {
+                vessel.advanceTick(1.0); // 1-second wall-clock delta
+            } catch (Exception e) {
+                log.warn("[TICK-{}] Failed to advance vessel {}: {}",
+                         tickNum, id, e.getMessage());
+            }
+        });
+
+        if (log.isTraceEnabled()) {
+            long elapsedUs = (System.nanoTime() - startNanos) / 1_000;
+            log.trace("[TICK-{}] Advanced {} vessels in {}µs",
+                      tickNum, vessels.size(), elapsedUs);
+        }
+    }
+
+    /**
+     * Returns an immutable map of vessel ID → {@link KinematicState} for
+     * every registered vessel. This is the primary read-path for SSE
+     * controllers.
+     * <p>
+     * Each {@code KinematicState} is an immutable record snapshot —
+     * the map itself is a point-in-time copy, so SSE controllers
+     * may iterate it freely without synchronisation.
+     *
+     * @return unmodifiable map of all vessel kinematic snapshots
+     */
+    public Map<String, KinematicState> snapshotAll() {
+        Map<String, KinematicState> snapshot = new LinkedHashMap<>(vessels.size());
+        vessels.forEach((id, vessel) -> snapshot.put(id, vessel.kinematicState()));
+        return Collections.unmodifiableMap(snapshot);
+    }
+
+    /**
+     * Returns the kinematic snapshot for a single vessel.
+     *
+     * @param vesselId the vessel ID
+     * @return the kinematic state, or null if the vessel is not registered
+     */
+    public KinematicState snapshotVessel(String vesselId) {
+        Vessel v = vessels.get(vesselId);
+        return v != null ? v.kinematicState() : null;
+    }
+
+    /**
+     * Returns the current simulation tick count (for diagnostics / SSE sequence IDs).
+     */
+    public long tickCount() {
+        return simulationTickCount.get();
+    }
+
     // ── Diagnostics ──────────────────────────────────────────────────
 
     public long totalRoutesComputed() { return totalRoutesComputed.get(); }
@@ -238,8 +333,9 @@ public final class RoutingEngine implements AutoCloseable {
 
     public String diagnostics() {
         return String.format(
-            "RoutingEngine[vessels=%d, routes=%d, avgTime=%.1fms, disruptions=%d] %s",
-            vessels.size(), totalRoutesComputed.get(), avgComputeTimeMs(),
+            "RoutingEngine[vessels=%d, tick=%d, routes=%d, avgTime=%.1fms, disruptions=%d] %s",
+            vessels.size(), simulationTickCount.get(),
+            totalRoutesComputed.get(), avgComputeTimeMs(),
             disruptionEngine.activeCount(), graph.diagnostics());
     }
 

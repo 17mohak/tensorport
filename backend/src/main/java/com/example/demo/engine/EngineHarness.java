@@ -126,7 +126,49 @@ public final class EngineHarness {
                 engine.vesselCount(), stressMs,
                 stressResult.succeeded(), stressResult.failed());
 
-        // ── 7. Diagnostics ──────────────────────────────────────────
+        // ── 7. Kinematic Simulation (10 ticks) ──────────────────────
+        System.out.println("\n── Phase 5: Kinematic Simulation (10 × 1s ticks) ──");
+        // Remove stress vessels for cleaner output
+        for (int i = 100; i < 300; i++) engine.removeVessel("STRESS-" + i);
+
+        // Re-route the 5 named vessels with clean routes
+        engine.rerouteAll().join();
+
+        for (int tick = 1; tick <= 10; tick++) {
+            engine.simulationTick();
+            System.out.printf("  [Tick %2d]%n", tick);
+            for (Vessel v : testVessels) {
+                var ks = v.kinematicState();
+                System.out.printf("    %s  pos=%s  hdg=%5.1f°  spd=%.1fkn(base=%.0f wx=%.2f cong=%.0f%%)  "
+                                + "leg=%d(%.1f%%)  remain=%.1fNM  ETA=%.0fs  [%s]%n",
+                        v.id(),
+                        ks.position(),
+                        ks.bearingDeg(),
+                        ks.effectiveSpeedKnots(),
+                        ks.baseSpeedKnots(),
+                        ks.weatherModifier(),
+                        ks.congestionSlowdown() * 100,
+                        ks.currentLegIdx(),
+                        ks.legFraction() * 100,
+                        ks.distanceRemainingNM(),
+                        ks.etaSeconds(),
+                        ks.weatherCondition());
+            }
+        }
+
+        // ── 8. SSE Snapshot Test ─────────────────────────────────────
+        System.out.println("\n── Phase 6: SSE Snapshot ──────────────────────────");
+        var snapshot = engine.snapshotAll();
+        System.out.printf("[SNAPSHOT] %d vessels, tick=%d%n",
+                snapshot.size(), engine.tickCount());
+        snapshot.forEach((vid, ks) -> {
+            System.out.printf("  %s → %s hdg=%.0f° spd=%.1fkn %.1fNM remain [%s]%n",
+                    vid, ks.position(), ks.bearingDeg(),
+                    ks.effectiveSpeedKnots(), ks.distanceRemainingNM(),
+                    ks.weatherCondition());
+        });
+
+        // ── 9. Diagnostics ──────────────────────────────────────────
         System.out.println("\n── Engine Diagnostics ─────────────────────────────");
         System.out.println(engine.diagnostics());
         System.out.println("[DISRUPTIONS] Active: " + disruptions.activeCount());

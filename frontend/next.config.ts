@@ -1,3 +1,13 @@
 import type { NextConfig } from "next";
-const nextConfig: NextConfig = { output: "standalone" };
+const nextConfig: NextConfig = {
+  output: "standalone",
+  async rewrites() {
+    return [
+      {
+        source: '/api/:path*',
+        destination: 'http://127.0.0.1:8082/api/:path*', // <-- Force IPv4!
+      },
+    ];
+  },
+};
 export default nextConfig;
