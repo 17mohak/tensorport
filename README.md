@@ -75,6 +75,8 @@ Lift the red cover on the landing page, turn the key and hold the button. It is 
 
 Tankers that sink spill oil (`frontend/src/lib/chaos/oil.ts`). It drifts on average currents measured by NOAA's drifting buoys, blackens the coasts it reaches, and shuts the lanes it lies thick on. Crews you send from the nearest port ring it with a boom and skim it off. The currents are real yearly averages; how much each ship spills, how fast oil fades and how quickly a crew works are rules of the game. No buoy has covered the Red Sea, the Persian Gulf, the Malacca Strait or the English Channel, so oil only spreads there. `tools/build_earth.py` and `tools/build_currents.py` rebuild the maps.
 
+There are eight challenges, each a limited set of weapons and something to measure. They are plain data in `frontend/src/lib/chaos/challenges.ts`, and a test plays every one to check that it can be won and that doing nothing does not win it. Stars are kept in your browser only. All sound is made on the spot by `sound.ts`; there are no recordings. It has a mute button, and the live map is silent.
+
 ## Limits
 
 - Ships on screen are simulated. There is no free worldwide feed of live ship positions, and this does not pretend to be one.
