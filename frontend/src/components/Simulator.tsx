@@ -1,0 +1,303 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { EngineOffline, linkFor, loadLive, loadRange, loadRun, loadStatics, parseLink, type Ask, type Live, type Range, type Run, type Target } from "@/lib/data";
+import { mean } from "@/lib/format";
+import { Globe, type Frame } from "@/lib/globe";
+import { project } from "@/lib/project";
+import { Controls } from "./Controls";
+import { Figures, type Move } from "./Figures";
+import { ShipCard } from "./ShipCard";
+import { Timeline } from "./Timeline";
+
+type Statics = Awaited<ReturnType<typeof loadStatics>>;
+
+const FIRST: Ask = { close: [1], days: 30, share: 100, speed: 0, seed: 7 };
+
+/** Chokepoints labelled at all times on a wide screen; the rest are named on hover. */
+const NAMED = new Set([1, 2, 4, 5, 6, 7, 8]);
+
+export function Simulator() {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const marks = useRef(new Map<number, HTMLElement>());
+  const storms = useRef(new Map<string, HTMLElement>());
+  const card = useRef<HTMLDivElement>(null);
+  const globe = useRef<Globe | null>(null);
+  const [statics, setStatics] = useState<Statics | null>(null);
+  const [target, setTarget] = useState<Target>({ kind: "normal" });
+  const [run, setRun] = useState<Run | null>(null);
+  const [range, setRange] = useState<{ key: string; range: Range } | null>(null);
+  const [live, setLive] = useState<Live | null>(null);
+  const [day, setDay] = useState(0);
+  const [pace, setPace] = useState(0);
+  const [flat, setFlat] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [trouble, setTrouble] = useState<string | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const [watched, setWatched] = useState<{ key: string; gate: number } | null>(null);
+  const [leg, setLeg] = useState<{ key: string; ship: number } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const wanted = useRef(0);
+
+  // keep the last frame's details where the drawing loop can reach them without a render
+  const runNow = useRef<Run | null>(null);
+  const shipNow = useRef<number | null>(null);
+  const shown = useRef(-1);
+
+  const place = useCallback(({ view, time }: Frame) => {
+    const put = (el: HTMLElement | null | undefined, lon: number, lat: number) => {
+      if (!el) return;
+      const p = project(view, lon, lat);
+      el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
+      const on = p.facing > 0.12 && p.x > 0 && p.x < view.width && p.y > 0 && p.y < view.height;
+      el.style.opacity = on ? "1" : "0";
+      el.style.pointerEvents = on ? "" : "none";
+    };
+    for (const el of marks.current.values()) put(el, Number(el.dataset.lon), Number(el.dataset.lat));
+    for (const el of storms.current.values()) put(el, Number(el.dataset.lon), Number(el.dataset.lat));
+    if (card.current?.dataset.lon) put(card.current, Number(card.current.dataset.lon), Number(card.current.dataset.lat));
+    const step = Math.floor(time * 10); // the page follows ten times a day, the canvas on every frame
+    if (step !== shown.current) {
+      shown.current = step;
+      setDay(time);
+      if (runNow.current && time >= runNow.current.days - 0.01 && runNow.current.closed.length) setPace(0);
+    }
+  }, []);
+
+  const open = useCallback(async (next: Target, data: Statics, from: number | null, view: boolean | null) => {
+    const turn = ++wanted.current;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setTarget(next);
+    setBusy(true);
+    setTrouble(null);
+    setLeg(null);
+    shipNow.current = null;
+    try {
+      const r = await loadRun(next, data.ready, data.lanes);
+      if (turn !== wanted.current) return;
+      const g = globe.current;
+      if (!g) return;
+      runNow.current = r;
+      g.show(r);
+      g.seek(from ?? (r.closed.length ? Math.max(0, r.from - 1.5) : 0));
+      setRun(r);
+      if (r.closed.length) {
+        const c = data.world.chokepoints[r.closed[0] - 1];
+        g.face(r.closed[0] === 2 ? -80 : c.lon + 12, c.lat);
+      }
+      const toMap = view ?? (r.closed.length > 0 ? true : g.flat);
+      if (toMap !== g.flat) g.setFlat(toMap);
+      setFlat(toMap);
+      setPace(still ? 0 : r.closed.length ? 2 : 1);
+      if (next.kind === "ask" && !r.range)
+        loadRange(next.ask).then((x) => x && turn === wanted.current && setRange({ key: r.key, range: x }));
+    } catch (e) {
+      if (turn !== wanted.current) return;
+      setTrouble(e instanceof EngineOffline
+        ? "That closure has to be simulated, and the engine is not answering. These are ready without it: Suez for 6 or 30 days, and Panama, Bab el-Mandeb, Malacca, Hormuz, Gibraltar or the Taiwan Strait for 30."
+        : `That did not work: ${e instanceof Error ? e.message : e}`);
+      if (!runNow.current && next.kind !== "normal") { // a link that cannot be opened still gets ordinary traffic
+        const calm = await loadRun({ kind: "normal" }, data.ready, data.lanes).catch(() => null);
+        if (!calm || turn !== wanted.current || !globe.current) return;
+        runNow.current = calm;
+        globe.current.show(calm);
+        setRun(calm);
+        setTarget({ kind: "normal" });
+        setPace(still ? 0 : 1);
+      }
+    } finally {
+      if (turn === wanted.current) setBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let gone = false;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const resize = new ResizeObserver(() => globe.current?.resize());
+    loadStatics().then((data) => {
+      if (gone || !canvas.current) return;
+      globe.current = new Globe(canvas.current, data.lanes, data.coast, still, place);
+      resize.observe(canvas.current);
+      setStatics(data);
+      const link = parseLink(location.search);
+      open(link.target, data, link.day, link.flat);
+      loadLive().then((l) => !gone && setLive(l));
+    }).catch((e) => {
+      if (gone) return;
+      setBusy(false);
+      setTrouble(e instanceof Error ? e.message : "The page could not load its data.");
+    });
+    return () => {
+      gone = true;
+      resize.disconnect();
+      globe.current?.destroy();
+      globe.current = null;
+    };
+  }, [open, place]);
+
+  useEffect(() => {
+    if (globe.current) globe.current.pace = pace;
+  }, [pace, run]);
+
+  // new marks appear after a render, so place them once more
+  useEffect(() => globe.current?.redraw(), [statics, live, leg, flat]);
+
+  const seek = useCallback((d: number) => globe.current?.seek(d), []);
+  const unroll = useCallback((to: boolean) => {
+    globe.current?.setFlat(to);
+    setFlat(to);
+  }, []);
+  const go = useCallback((next: Target) => statics && open(next, statics, null, null), [open, statics]);
+  const ask = useMemo(() => (target.kind === "ask" ? target.ask : null), [target]);
+
+  const toggle = useCallback((gate: number) => {
+    const now = ask ?? { ...FIRST, close: [] };
+    const close = now.close.includes(gate) ? now.close.filter((g) => g !== gate) : [...now.close, gate].slice(-4);
+    go(close.length ? { kind: "ask", ask: { ...now, close } } : { kind: "normal" });
+  }, [ask, go]);
+
+  const togglePlay = useCallback(() => {
+    const g = globe.current, r = runNow.current;
+    if (g && r && g.time >= r.days - 0.01) g.seek(0);
+    setPace((p) => (p ? 0 : r?.closed.length ? 2 : 1));
+  }, []);
+
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest("input, select, textarea")) return;
+      const g = globe.current, r = runNow.current;
+      if (!g || !r) return;
+      const onButton = (e.target as HTMLElement).closest("button, a");
+      if (e.key === " " && !onButton) togglePlay();
+      else if (e.key === "ArrowRight") seek(Math.min(r.days - 0.01, g.time + 1));
+      else if (e.key === "ArrowLeft") seek(Math.max(0, g.time - 1));
+      else if (e.key.toLowerCase() === "m") unroll(!g.flat);
+      else if (e.key === "+" || e.key === "=") g.zoomBy(1.25);
+      else if (e.key === "-") g.zoomBy(0.8);
+      else if (e.key === "Escape") setLeg(null);
+      else return;
+      e.preventDefault();
+    };
+    addEventListener("keydown", press);
+    return () => removeEventListener("keydown", press);
+  }, [seek, togglePlay, unroll]);
+
+  // dragging, pinching and picking a ship
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const moved = useRef(0);
+  const at = (e: React.PointerEvent) => {
+    const b = canvas.current!.getBoundingClientRect();
+    return { x: e.clientX - b.left, y: e.clientY - b.top };
+  };
+  const down = (e: React.PointerEvent) => {
+    canvas.current?.setPointerCapture(e.pointerId);
+    fingers.current.set(e.pointerId, at(e));
+    moved.current = 0;
+  };
+  const move = (e: React.PointerEvent) => {
+    const was = fingers.current.get(e.pointerId), now = at(e);
+    if (!was) return;
+    moved.current += Math.hypot(now.x - was.x, now.y - was.y);
+    const other = [...fingers.current].find(([id]) => id !== e.pointerId)?.[1];
+    if (other) globe.current?.zoomBy(Math.hypot(now.x - other.x, now.y - other.y) / Math.max(1, Math.hypot(was.x - other.x, was.y - other.y)));
+    else globe.current?.drag(now.x - was.x, now.y - was.y);
+    fingers.current.set(e.pointerId, now);
+  };
+  const up = (e: React.PointerEvent) => {
+    const was = fingers.current.get(e.pointerId);
+    fingers.current.delete(e.pointerId);
+    if (!was || moved.current > 6 || e.type === "pointercancel") return;
+    const found = globe.current?.pick(was.x, was.y, e.pointerType === "mouse" ? 12 : 22) ?? null, r = runNow.current;
+    shipNow.current = found === null || !r ? null : r.legShip[found];
+    setLeg(found === null || !r ? null : { key: r.key, ship: r.legShip[found] });
+  };
+  useEffect(() => {
+    const el = canvas.current;
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      globe.current?.zoomBy(Math.exp(-e.deltaY * 0.0012));
+    };
+    el?.addEventListener("wheel", wheel, { passive: false });
+    return () => el?.removeEventListener("wheel", wheel);
+  }, []);
+
+  const share = async () => {
+    const url = location.origin + location.pathname + linkFor(target, globe.current?.time ?? 0, flat);
+    history.replaceState(null, "", url);
+    await navigator.clipboard?.writeText(url).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    }, () => {});
+  };
+
+  /** Chokepoints whose traffic changed most while the closure lasted. */
+  const moves: Move[] = useMemo(() => {
+    if (!run || !statics || !run.closed.length) return [];
+    const replay = !!run.observed;
+    const a = replay ? run.days - 60 : run.from + (run.to - run.from) / 3, b = run.to;
+    return statics.world.chokepoints.map((c, i) => ({
+      gate: c.id, name: c.name,
+      before: replay ? mean(run.observed![i], 0, run.from) : mean(run.normal[i], a, b),
+      after: mean(run.model[i], a, b),
+      seen: replay ? mean(run.observed![i], a, b) : null,
+    })).filter((m) => !run.closed.includes(m.gate) && m.before > 2)
+      .sort((x, y) => Math.abs(y.after - y.before) - Math.abs(x.after - x.before)).slice(0, 5);
+  }, [run, statics]);
+
+  const watch = watched && run && watched.key === run.key ? watched.gate
+    : run?.observed ? (run.closed[0] === 6 ? 5 : 7) : // where each replay is best judged
+      moves.find((m) => m.after > m.before)?.gate ?? run?.closed[0] ?? 1;
+  const cps = statics?.world.chokepoints;
+  const shownRange = run?.range ?? (range && run && range.key === run.key ? range.range : null);
+
+  return (
+    <main className="app">
+      <header className="top">
+        <div>
+          <h1>TensorPort</h1>
+          <p className="ask">If a chokepoint closes, what does it cost?</p>
+        </div>
+        <nav aria-label="View">
+          <a href="/model/">How wrong is it?</a>
+          <button type="button" onClick={share}>{copied ? "Link copied" : "Copy link"}</button>
+          <button type="button" className="solid" aria-pressed={flat} onClick={() => unroll(!flat)}>{flat ? "Roll up" : "Unroll"}</button>
+        </nav>
+      </header>
+
+      <div className="stage" ref={stage}>
+        <canvas ref={canvas} aria-label="World map of simulated shipping. The figures beside it give the same results in text."
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+        {cps?.map((c) => {
+          const closed = run?.closed.includes(c.id) ?? false;
+          return (
+            <button key={c.id} type="button" data-lon={c.lon} data-lat={c.lat} aria-pressed={closed}
+              className={`mark${closed ? " closed" : ""}${NAMED.has(c.id) || closed ? " named" : ""}${hover === c.id ? " hot" : ""}`}
+              aria-label={closed ? `Reopen ${c.name}` : `Close ${c.name}`}
+              ref={(el) => { if (el) marks.current.set(c.id, el); else marks.current.delete(c.id); }}
+              onPointerEnter={(e) => e.pointerType === "mouse" && setHover(c.id)} onPointerLeave={() => setHover(null)}
+              onFocus={(e) => e.target.matches(":focus-visible") && setHover(c.id)} onBlur={() => setHover(null)}
+              onClick={() => { setHover(null); toggle(c.id); }}>
+              <i /><span>{c.name.replace(" Strait", "").replace("Strait of ", "")}</span>
+            </button>
+          );
+        })}
+        {live?.storms.map((s) => (
+          <a key={s.name} className="storm" href={s.report} target="_blank" rel="noreferrer" data-lon={s.lon} data-lat={s.lat}
+            ref={(el) => { if (el) storms.current.set(s.name, el); else storms.current.delete(s.name); }}>
+            <i /><span>{s.name}, {Math.round(s.windKmh)} km/h</span>
+          </a>
+        ))}
+        {run && leg?.key === run.key && statics && (
+          <ShipCard run={run} ship={leg.ship} day={day} world={statics.world} box={card} close={() => setLeg(null)} />
+        )}
+      </div>
+
+      <Controls world={statics?.world ?? null} live={live} target={target} run={run} busy={busy} trouble={trouble} hover={hover}
+        onToggle={toggle} onTarget={go} first={FIRST} />
+      <Figures run={run} range={shownRange} moves={moves} watch={watch} onWatch={(gate) => run && setWatched({ key: run.key, gate })} />
+      <Timeline run={run} day={day} pace={pace} name={cps?.[watch - 1]?.name ?? ""} gate={watch}
+        onSeek={seek} onPace={setPace} onPlay={togglePlay} />
+    </main>
+  );
+}

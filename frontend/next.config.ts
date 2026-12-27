@@ -1,13 +1,9 @@
 import type { NextConfig } from "next";
+
+/** The site is plain files. Anything not prepared ahead is asked of NEXT_PUBLIC_API_URL. */
 const nextConfig: NextConfig = {
-  output: "standalone",
-  async rewrites() {
-    return [
-      {
-        source: '/api/:path*',
-        destination: 'http://127.0.0.1:8082/api/:path*', // <-- Force IPv4!
-      },
-    ];
-  },
+  output: "export",
+  trailingSlash: true,
 };
+
 export default nextConfig;
