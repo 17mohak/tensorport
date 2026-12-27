@@ -2,7 +2,7 @@
 
 **If a shipping chokepoint closes, what does it cost?**
 
-Close Suez on a black-and-white globe. Ships turn round Africa or wait, the globe unrolls into a map, and the extra miles, days, fuel and CO2 add up beside it.
+Open the live map and the globe swings to the middle and unrolls flat. Close Suez, and ships turn round Africa or wait while the extra miles, days, fuel and CO2 add up beside it.
 
 It is a simulation of real traffic, fitted to the ships the IMF counts at 28 chokepoints, and tested against two real events it was not fitted to.
 
@@ -61,7 +61,7 @@ cd frontend && npm test && npm run lint && npm run typecheck
 | Voyages | Counts say how many ships passed, not where they were going. The model picks the voyages closest to a simple trade pattern that still add up to the counts: a maximum-entropy fit, solved by Newton's method on 28 unknowns per ship type | `Calibrator` |
 | Simulation | Discrete events: departures, arrivals, canal queues. Each ship takes whichever is sooner, a detour or the wait. The same seed gives the same ships | `Simulator` |
 | Range | Nine runs with other seeds and settings; the range is the middle of them | `Study`, `Ensemble` |
-| Page | WebGL 2, no libraries. Globe and map are one sheet whose curvature goes from 1 to 0. A ship is a few legs along a track, so the graphics card works out every position and you can scrub freely | `frontend/src/lib` |
+| Page | WebGL 2, no libraries. Globe and map are one sheet whose curvature goes from 1 to 0. The ring round the globe unrolls with it into a ruler of longitudes. A ship is a few legs along a track, so the graphics card works out every position and you can scrub freely | `frontend/src/lib` |
 
 The API: `GET /api/run?close=1,4&days=30&share=100&speed=0&seed=7`, `/api/range` with the same parameters, `/api/live`, `/api/health`.
 
