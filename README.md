@@ -1,4 +1,6 @@
-# TensorPort
+# Not for Navigation
+
+The repository keeps its first name, TensorPort.
 
 **If a shipping chokepoint closes, what does it cost?**
 
@@ -68,6 +70,10 @@ The API: `GET /api/run?close=1,4&days=30&share=100&speed=0&seed=7`, `/api/range`
 The engine reads the counts every hour. When new ones appear it fits the voyages again, and an open page stops using its prepared files and asks for the new traffic.
 
 For newer counts alone, run `python tools/refresh.py` (standard library only). To rebuild all the data, use `python tools/fetch_data.py raw`, `pdftotext raw/pub151.pdf raw/pub151.txt`, `python tools/build_data.py raw` (needs numpy and scipy), then `BuildSite` as described in [DEPLOY.md](DEPLOY.md).
+
+### The front page
+
+The gauges read real counts, and the pointer acts on them as a magnet (`frontend/src/lib/needles.ts`). Only the needles are fooled; the printed numbers never move. On the globe, ships go round the pointer as they would round a closed strait. All of it is off for anyone who asks their system for less motion.
 
 ### Chaos mode
 

@@ -14,7 +14,7 @@ const DIVE_SECONDS = 4.4;
 const LANDING_LAT = 16 * RAD, GLOBE_LAT = 16 * RAD, MAP_LAT = 0;
 
 /** `dive` runs from 0, half the globe at the right edge, to 1, in place for the live map. */
-export type Frame = { view: View; time: number; dive: number };
+export type Frame = { view: View; time: number; dive: number; whirl: number };
 
 const part = (v: number, from: number, to: number) => Math.max(0, Math.min(1, (v - from) / (to - from)));
 /** Starts and stops gently. */
@@ -58,7 +58,17 @@ export class Globe {
   private stayRound = false;
   private aim: { lon: number; lat: number } | null = null;
   private zoom = 1;
+  /** Set while a zoomed view eases back to full size, as it does when the sheet rolls or unrolls. */
+  private easing = false;
+  /** Globe or map, asked for while the dive was still running. It is carried out on landing. */
+  private wish: boolean | null = null;
   private spin = true;
+  /** Extra turning left over from a throw on the landing page, in radians a second. */
+  private whirl = 0;
+  private held = false;
+  private dragged = 0;
+  /** On the landing page ships go round the pointer as they would round a closed strait. Pixels, and 0 to 1. */
+  private away = { x: 0, y: 0, now: 0, goal: 0 };
   private width = 1;
   private height = 1;
   private frame = 0;
@@ -95,13 +105,15 @@ export class Globe {
     this.release();
   }
 
+  /** Whether it is a map, or on its way to being one. */
   get flat() {
-    return this.kGoal < 0.5;
+    return this.wish ?? this.kGoal < 0.5;
   }
 
   /** Leaves the landing page: to the middle, then flat, facing a longitude. */
   enter(lonDeg: number) {
     this.diveGoal = 1;
+    this.wish = null;
     this.kGoal = 0;
     this.stayRound = false;
     this.spin = false;
@@ -122,6 +134,7 @@ export class Globe {
   leave() {
     this.stayRound = this.k === 1;
     this.diveGoal = 0;
+    this.wish = null;
     this.zoom = 1;
     this.aim = null;
     this.sweep = { from: this.lon, by: 0 };
@@ -137,10 +150,18 @@ export class Globe {
   }
 
   setFlat(flat: boolean) {
-    if (this.dive < 1) return; // the dive decides until it is over
+    if (this.dive < 1) {
+      if (this.diveGoal) this.wish = flat;
+      return;
+    }
+    this.wish = null;
     this.kGoal = flat ? 0 : 1;
-    this.zoom = 1;
-    if (this.still) this.k = this.kGoal;
+    this.easing = !this.still;
+    if (this.still) {
+      this.k = this.kGoal;
+      this.unrolled = flat ? 1 : 0;
+      this.zoom = 1;
+    }
     this.spin = false;
     this.aim = { lon: this.aim?.lon ?? this.lon, lat: flat ? MAP_LAT : GLOBE_LAT };
     this.dirty = true;
@@ -168,12 +189,33 @@ export class Globe {
     this.spin = false;
     this.aim = null;
     this.lon = wrap(this.lon - dx / s);
-    if (this.dive < 1) this.spin = !this.still; // on the landing page it can be turned, and turns on
+    if (this.dive < 1) { // on the landing page it can be turned or thrown, and turns on
+      const now = performance.now(), dt = Math.max(0.008, (now - this.dragged) / 1000);
+      this.whirl = this.held && !this.still ? mix(this.whirl, Math.max(-9, Math.min(9, -dx / s / dt)), 0.35) : 0;
+      this.dragged = now;
+      this.held = true;
+      this.spin = !this.still;
+    }
     else this.lat = Math.max(-1.4, Math.min(1.4, this.lat + dy / s));
     this.dirty = true;
   }
 
+  letGo() {
+    if (performance.now() - this.dragged > 90) this.whirl = 0; // held still before letting go
+    this.held = false;
+  }
+
+  /** Where the pointer rests, or null once it has left. */
+  shy(at: { x: number; y: number } | null) {
+    this.away.goal = at && this.dive === 0 && !this.still ? 1 : 0;
+    if (at) {
+      this.away.x = at.x;
+      this.away.y = at.y;
+    }
+  }
+
   zoomBy(factor: number) {
+    this.easing = false;
     this.zoom = Math.max(0.8, Math.min(12, this.zoom * factor));
     this.spin = false;
     this.dirty = true;
@@ -257,7 +299,11 @@ export class Globe {
       const way = this.diveGoal ? 1 : -1.25; // leaving is a little quicker
       this.dive = Math.max(0, Math.min(1, this.dive + (way * dt) / DIVE_SECONDS));
       if (this.diveGoal) this.lon = wrap(this.sweep.from + this.sweep.by * ease(part(this.dive, 0, 0.62)));
-      if (this.dive === 1) this.land();
+      if (this.dive === 1) {
+        this.land();
+        if (this.wish === false) this.setFlat(false);
+        this.wish = null;
+      }
       this.dirty = true;
     } else if (this.dive === 1 && this.k !== this.kGoal) {
       const step = dt / 1.7; // seconds to unroll
@@ -265,6 +311,14 @@ export class Globe {
       const e = this.unrolled;
       this.k = 1 - ease(e);
       if (e === 0 || e === 1) this.k = this.kGoal;
+      this.dirty = true;
+    }
+    if (this.easing) {
+      this.zoom = Math.exp(Math.log(this.zoom) * Math.exp(-dt * 2.4));
+      if (Math.abs(this.zoom - 1) < 0.002) {
+        this.zoom = 1;
+        this.easing = false;
+      }
       this.dirty = true;
     }
     if (this.aim) {
@@ -275,13 +329,19 @@ export class Globe {
       this.dirty = true;
     }
     if (this.spin) {
-      this.lon = wrap(this.lon + TURN_PER_SECOND * dt);
+      if (!this.held) this.lon = wrap(this.lon + (TURN_PER_SECOND + this.whirl) * dt);
+      if (!this.held) this.whirl *= Math.exp(-0.75 * dt);
+      this.dirty = true;
+    }
+    if (this.dive > 0) this.away.goal = this.whirl = 0;
+    if (Math.abs(this.away.goal - this.away.now) > 0.002) {
+      this.away.now += (this.away.goal - this.away.now) * (1 - Math.exp(-dt * 7));
       this.dirty = true;
     }
     if (!this.dirty || this.asleep) return;
     this.dirty = false;
     this.paint();
-    this.onFrame({ view: this.view(), time: this.time, dive: this.dive });
+    this.onFrame({ view: this.view(), time: this.time, dive: this.dive, whirl: this.whirl });
   };
   private unrolled = 0;
 
@@ -304,6 +364,7 @@ export class Globe {
       gl.uniform2f(p.u("uCentre"), v.lon, v.lat);
       gl.uniform2f(p.u("uToClip"), (2 * v.scale) / v.width, (2 * v.scale) / v.height);
       gl.uniform2f(p.u("uShift"), (2 * v.shiftX) / v.width, (-2 * v.shiftY) / v.height);
+      gl.uniform3f(p.u("uAway"), (this.away.x - v.width / 2 - v.shiftX) / v.scale, (v.height / 2 + v.shiftY - this.away.y) / v.scale, (this.away.now * 120) / v.scale);
     };
     start(this.line);
     gl.uniform1f(this.line.u("uBack"), 0.35);

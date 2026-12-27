@@ -1,3 +1,4 @@
+import { NAME } from "@/lib/name";
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
@@ -9,7 +10,7 @@ const cockpit = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "TensorPort: if a chokepoint closes, what does it cost?",
+  title: `${NAME}: if a chokepoint closes, what does it cost?`,
   description: "Close a shipping chokepoint and see what it costs in miles, days, fuel and CO2. A simulation fitted to real traffic and tested against the Red Sea and Hormuz.",
 };
 

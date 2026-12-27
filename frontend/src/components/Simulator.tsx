@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { canRun, EngineOffline, linkFor, loadLive, loadNow, loadRange, loadRun, loadStatics, parseLink, type Ask, type Live, type Now, type Range, type Run, type Target } from "@/lib/data";
+import { canRun, EngineOffline, keyOf, linkFor, loadLive, loadNow, loadRange, loadRun, loadStatics, parseLink, type Ask, type Live, type Now, type Range, type Run, type Target } from "@/lib/data";
 import { date, mean } from "@/lib/format";
 import { Globe, type Frame } from "@/lib/globe";
 import { sums } from "@/lib/money";
@@ -16,6 +16,7 @@ import { Hero, Proof } from "./Landing";
 import { tooSmall } from "./RedSwitch";
 import { ShipCard } from "./ShipCard";
 import { Legend } from "./Legend";
+import { NAME } from "@/lib/name";
 import { Timeline } from "./Timeline";
 import { Tour, type Step } from "./Tour";
 import { burnSums, Today } from "./Today";
@@ -138,6 +139,7 @@ export function Simulator({ facts }: { facts: Facts }) {
       if (turn !== wanted.current) return;
       const g = globe.current;
       if (!g) return;
+      const fresh = !runNow.current || stageNow.current !== "live";
       runNow.current = r;
       g.show(r);
       g.seek(from ?? (r.closed.length ? Math.max(0, r.from - 1.5) : 0));
@@ -146,7 +148,7 @@ export function Simulator({ facts }: { facts: Facts }) {
         const c = data.world.chokepoints[r.closed[0] - 1];
         g.face(r.closed[0] === 2 ? -80 : c.lon + 12, c.lat);
       }
-      const toMap = view ?? true;
+      const toMap = view ?? (fresh || g.flat); // a new scenario keeps the reader's globe or map
       if (toMap !== g.flat) g.setFlat(toMap);
       setFlat(toMap);
       setPace(still ? 0 : r.closed.length ? 2 : 1);
@@ -231,7 +233,12 @@ export function Simulator({ facts }: { facts: Facts }) {
     globe.current?.setFlat(to);
     setFlat(to);
   }, []);
-  const go = useCallback((next: Target) => statics && open(next, statics, null, null), [open, statics]);
+  const go = useCallback((next: Target) => {
+    if (!statics) return;
+    // someone who goes ahead of the tour is not told it is an ordinary day: it catches up, or bows out
+    setTour((t) => (t !== 1 || next.kind === "normal" ? t : next.kind === "ask" && keyOf(next.ask) === keyOf(FIRST) ? 2 : 0));
+    open(next, statics, null, null);
+  }, [open, statics]);
 
   const enter = useCallback(() => {
     if (!globe.current || stageNow.current !== "landing") return;
@@ -364,6 +371,16 @@ export function Simulator({ facts }: { facts: Facts }) {
     return () => removeEventListener("keydown", press);
   }, [endTour, seek, togglePlay, unroll]);
 
+  useEffect(() => {
+    const title = document.title;
+    const look = () => { document.title = document.hidden ? "Nobody on the bridge" : title; };
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      document.removeEventListener("visibilitychange", look);
+      document.title = title;
+    };
+  }, []);
+
   // dragging, pinching and picking a ship
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const moved = useRef(0);
@@ -378,7 +395,7 @@ export function Simulator({ facts }: { facts: Facts }) {
   };
   const move = (e: React.PointerEvent) => {
     const was = fingers.current.get(e.pointerId), now = at(e);
-    if (!was) return;
+    if (!was) return void (e.pointerType === "mouse" && globe.current?.shy(now));
     moved.current += Math.hypot(now.x - was.x, now.y - was.y);
     const other = [...fingers.current].find(([id]) => id !== e.pointerId)?.[1];
     if (other && stageNow.current === "live") globe.current?.zoomBy(Math.hypot(now.x - other.x, now.y - other.y) / Math.max(1, Math.hypot(was.x - other.x, was.y - other.y)));
@@ -388,6 +405,7 @@ export function Simulator({ facts }: { facts: Facts }) {
   const up = (e: React.PointerEvent) => {
     const was = fingers.current.get(e.pointerId);
     fingers.current.delete(e.pointerId);
+    globe.current?.letGo();
     if (!was || moved.current > 6 || stageNow.current !== "live" || e.type === "pointercancel") return;
     const found = globe.current?.pick(was.x, was.y, e.pointerType === "mouse" ? 12 : 22) ?? null, r = runNow.current;
     shipNow.current = found === null || !r ? null : r.legShip[found];
@@ -444,7 +462,7 @@ export function Simulator({ facts }: { facts: Facts }) {
           if (stageNow.current === "landing") return scrollTo({ top: 0 });
           history.pushState(null, "", location.pathname);
           leave();
-        }}>TensorPort</Link>
+        }}>{NAME}</Link>
         <nav aria-label="Pages">
           <a href="/model/">How wrong is it?</a>
           <a className="more" href="/story/">How it was built</a>
@@ -459,7 +477,7 @@ export function Simulator({ facts }: { facts: Facts }) {
 
       <div className="stage">
         <canvas ref={canvas} aria-label="World map of simulated shipping. The figures beside it give the same results in text."
-          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => globe.current?.shy(null)} />
         <Bezel ref={bezel} />
         {inLive && cps?.map((c) => {
           const closed = run?.closed.includes(c.id) ?? false;

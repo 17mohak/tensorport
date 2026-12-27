@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { NAME } from "@/lib/name";
 import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "How wrong is TensorPort?",
+  title: `How wrong is it? ${NAME}`,
   description: "How the model works, what it was tested on, and every miss.",
 };
 
@@ -22,7 +23,7 @@ export default function ModelPage() {
   const found = Math.round((100 * (cape.predicted - cape.before)) / (cape.after - cape.before));
   return (
     <main className="paper">
-      <Link className="back" href="/">TensorPort</Link>
+      <Link className="back" href="/">{NAME}</Link>
       <h1>It finds {found}% of the Cape’s real surge, and misreads Hormuz</h1>
       <p>
         The model was fitted to ordinary traffic. Then it was told one thing about each real event: how many ships stopped using the

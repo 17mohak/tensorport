@@ -1,7 +1,8 @@
 import type { Facts } from "@/lib/facts";
 import { Dial } from "./Dial";
 import type { ComponentProps } from "react";
-import { RedSwitch } from "./RedSwitch";
+import { Console } from "./Console";
+import type { RedSwitch } from "./RedSwitch";
 
 const ships = (v: number) => (v < 10 ? v.toFixed(1) : Math.round(v).toString());
 
@@ -13,13 +14,7 @@ export function Hero({ facts, onEnter, red }: { facts: Facts; onEnter: () => voi
         <p>Close a strait and see the extra miles, days, fuel and CO₂. Ships are simulated, and fitted to real counts at 28 chokepoints.</p>
         <button type="button" className="solid big" onClick={onEnter}>Open the live map</button>
       </section>
-      <section className="row" aria-label="Ships a day at four chokepoints">
-        {facts.places.map((p) => (
-          <Dial key={p.name} name={p.name} value={p.now} mark={p.usual} says={`${p.name}: ${ships(p.now)} ships a day last week, ${ships(p.usual)} in 2023`} />
-        ))}
-        <p className="key-note">Ships a day. Needle: week to {facts.week}. Triangle: 2023.</p>
-        <RedSwitch key={red.visit} {...red} />
-      </section>
+      <Console facts={facts} red={red} />
     </div>
   );
 }

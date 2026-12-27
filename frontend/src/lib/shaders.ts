@@ -6,6 +6,7 @@ uniform float uK;
 uniform vec2 uCentre;
 uniform vec2 uToClip;
 uniform vec2 uShift;
+uniform vec3 uAway; // the pointer, in the same units as the sheet, and how far it is felt; 0 is not at all
 const float PI = 3.14159265;
 float wrap(float a) { return a - 2.0 * PI * floor(a / (2.0 * PI) + 0.5); }
 vec3 sheet(float lon, float midLon, float lat) {
@@ -15,6 +16,12 @@ vec3 sheet(float lon, float midLon, float lat) {
     sin(p) * sin(a) + cos(p) * cos(l) * cos(a));
 }
 vec4 clip(vec2 xy) { return vec4(xy * uToClip + uShift, 0.0, 1.0); }
+/** Bends a place out from under the pointer, leaving a clear pool half as wide as the bend. */
+vec2 dodge(vec2 p) {
+  vec2 d = p - uAway.xy;
+  float r = length(d), t = max(0.0, 1.0 - r / max(uAway.z, 1e-6));
+  return p + (r > 1e-6 ? d / r : vec2(0.0, 1.0)) * uAway.z * 0.5 * t * t;
+}
 float near(float facing) { return smoothstep(-0.03, 0.1, facing); }
 `;
 
@@ -69,6 +76,8 @@ out vec2 vStyle; // brightness, and 1 when dashed
 void main() {
   float mid = aEnds.x + wrap(aEnds.z - aEnds.x) * 0.5;
   vec3 a = sheet(mid + wrap(aEnds.x - mid), mid, aEnds.y), b = sheet(mid + wrap(aEnds.z - mid), mid, aEnds.w);
+  a.xy = dodge(a.xy);
+  b.xy = dodge(b.xy);
   float on = uShut * smoothstep(0.0, 0.12, uReach - aWhere.y);
   float normal = aFlow.x, closed = aFlow.y, flow = mix(normal, closed, on);
   float weight = log2(1.0 + flow) / 8.0;
@@ -201,6 +210,8 @@ void main() {
   float middle = sailed(min(uTime, aLeg.y)).x;
   vec4 at = sailed(t);
   vec3 p = sheet(middle + wrap(at.x - middle), middle, at.y), q = sheet(middle + wrap(at.x + at.z - middle), middle, at.y + at.w);
+  p.xy = dodge(p.xy);
+  q.xy = dodge(q.xy);
   vec2 along = q.xy - p.xy;
   along = length(along) > 0.0 ? normalize(along) : vec2(1.0, 0.0);
   float keen = aShip.z > 0.5 ? 1.0 : 0.0, fade = max(0.0, 1.0 - age);
@@ -231,6 +242,7 @@ void main() {
   if (uTime < aLeg.x || uTime >= aLeg.y) return;
   vec4 at = sailed(uTime);
   vec3 p = sheet(at.x, at.x, at.y);
+  p.xy = dodge(p.xy);
   float keen = aShip.z > 0.5 ? 1.0 : 0.0;
   vHeld = aShip.z > 1.5 ? 1.0 : 0.0;
   vInk = ink() * life(uTime) * mix(0.8, 1.0, keen) * mix(uBack, 1.0, near(p.z));
