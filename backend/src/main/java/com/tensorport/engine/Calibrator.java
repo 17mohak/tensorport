@@ -1,6 +1,7 @@
 package com.tensorport.engine;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.SplittableRandom;
 
@@ -47,13 +48,21 @@ public final class Calibrator {
      * @param skip     a chokepoint to leave out of the fit, or 0
      */
     public Fit fit(double[][] observed, int window, Settings s, int skip) {
+        return fit(observed, window, s, skip, null);
+    }
+
+    /**
+     * @param away share of each ship type known to be keeping out of the Red Sea, or null. The trade pattern the fit
+     *             starts from then sends that share the other way round, or drops it where there is no other way.
+     */
+    public Fit fit(double[][] observed, int window, Settings s, int skip, double[] away) {
         double[][] modelled = new double[SeaNetwork.GATES][ShipType.COUNT];
         List<Flow> flows = new ArrayList<>();
-        for (int t = 0; t < ShipType.COUNT; t++) fitType(t, observed, window, s, skip, modelled, flows);
+        for (int t = 0; t < ShipType.COUNT; t++) fitType(t, observed, window, s, skip, away == null ? 0 : away[t], modelled, flows);
         return new Fit(flows, modelled);
     }
 
-    private void fitType(int t, double[][] observed, int window, Settings s, int skip, double[][] modelled,
+    private void fitType(int t, double[][] observed, int window, Settings s, int skip, double away, double[][] modelled,
                          List<Flow> flows) {
         int cap = 0;
         for (RouteBook.Pair p : book.pairs) cap += p.routes().length;
@@ -65,7 +74,7 @@ public final class Calibrator {
             RouteBook.Pair p = book.pairs.get(i);
             double mass = world.zones.get(p.a()).calls()[window][t] * world.zones.get(p.b()).calls()[window][t];
             if (mass == 0) continue;
-            double[] share = shares(p.routes(), s);
+            double[] share = away == 0 ? shares(p.routes(), s) : sharesWithSomeAway(p.routes(), s, away);
             for (int r = 0; r < share.length; r++) {
                 if (p.routes()[r].gates() == 0) continue; // unseen by every counter, so not modelled
                 prior[n] = mass * Math.pow(Math.max(100, p.routes()[0].nm()), -s.distancePower()) * share[r];
@@ -137,6 +146,19 @@ public final class Calibrator {
         for (int i = 0; i < out.length; i++) sum += out[i] = Math.exp(-s.choice() * (effectiveNm(routes[i], s.canalNm()) / best - 1));
         for (int i = 0; i < out.length; i++) out[i] /= sum;
         return out;
+    }
+
+    /** As {@link #shares}, but a share of the ships only considers routes that keep out of the Red Sea. */
+    static double[] sharesWithSomeAway(RouteBook.Route[] routes, Settings s, double away) {
+        double[] free = shares(routes, s);
+        RouteBook.Route[] outside = Arrays.stream(routes).filter(r -> (r.gates() & SeaNetwork.bit(Model.RED_SEA)) == 0).toArray(RouteBook.Route[]::new);
+        if (outside.length == routes.length) return free;
+        double[] cautious = outside.length == 0 ? new double[0] : shares(outside, s);
+        for (int i = 0, j = 0; i < free.length; i++) {
+            free[i] *= 1 - away;
+            if ((routes[i].gates() & SeaNetwork.bit(Model.RED_SEA)) == 0) free[i] += away * cautious[j++];
+        }
+        return free;
     }
 
     private static double[] counts(double[] prior, int[] mask, int n, double[] lambda, double[] x) {

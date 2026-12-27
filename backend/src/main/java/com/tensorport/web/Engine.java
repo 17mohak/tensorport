@@ -12,7 +12,10 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.zip.GZIPOutputStream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -32,10 +35,14 @@ public class Engine {
         }
     }
 
-    private static final Model.Era ERA = Model.Era.BEFORE_RED_SEA;
+    private static final Logger log = LoggerFactory.getLogger(Engine.class);
 
     private final int threads;
-    private final CompletableFuture<Model> model;
+    /** Voyages fitted to the last four weeks counted, and what that fit says about today. */
+    record Now(Model model, NowFacts facts) {}
+
+    private final CompletableFuture<Now> first;
+    private volatile Now newer;
     private final Semaphore turn = new Semaphore(1, true);
     private final Map<String, byte[]> runs = remember(24);
     private final Map<String, Study.Range> ranges = remember(200);
@@ -43,26 +50,55 @@ public class Engine {
     public Engine(@Value("${tensorport.threads}") int threads) {
         this.threads = threads;
         // fitted in the background so the server answers health checks straight away
-        model = CompletableFuture.supplyAsync(() -> {
-            Model m = new Model(World.load(), threads);
-            m.simulator(ERA);
-            return m;
-        });
+        first = CompletableFuture.supplyAsync(() -> prepare(new Model(World.load(), threads)));
     }
 
     public boolean ready() {
-        return model.isDone() && !model.isCompletedExceptionally();
+        return first.isDone() && !first.isCompletedExceptionally();
+    }
+
+    private static Now prepare(Model m) {
+        m.simulator(m.now());
+        return new Now(m, NowFacts.of(m));
+    }
+
+    private Now now() {
+        return newer != null ? newer : first.join();
+    }
+
+    public NowFacts facts() {
+        return now().facts();
+    }
+
+    /** New counts have come in: fit again, then forget answers based on the old fit. */
+    @EventListener
+    void refit(Live.FreshCounts fresh) {
+        World.Transits old = now().model().world.transits, t = old.with(fresh.from(), fresh.counts());
+        if (t.sameAs(old)) return;
+        Now next = prepare(now().model().with(t));
+        turn.acquireUninterruptibly(); // let a running simulation finish on the counts it started with
+        try {
+            newer = next;
+            runs.clear();
+            ranges.clear();
+        } finally {
+            turn.release();
+        }
+        log.info("Refitted to counts up to {}", t.end());
     }
 
     public byte[] run(Ask ask) {
         return once(runs, ask.key(), () -> {
-            Study.Outcome o = Study.run(model.join(), ERA, ask.scenario(), threads);
-            return gzip(RunFile.write(model.join().world, o, null));
+            Model m = now().model();
+            return gzip(RunFile.write(m.world, Study.run(m, m.now(), ask.scenario(), threads), null));
         });
     }
 
     public Study.Range range(Ask ask) {
-        return once(ranges, ask.key(), () -> Study.range(model.join(), ERA, ask.scenario(), threads));
+        return once(ranges, ask.key(), () -> {
+            Model m = now().model();
+            return Study.range(m, m.now(), ask.scenario(), threads);
+        });
     }
 
     private <T> T once(Map<String, T> memory, String key, Supplier<T> work) {

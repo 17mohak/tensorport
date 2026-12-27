@@ -40,7 +40,7 @@ public final class Backtest {
     /** @param total true to pretend every ship stays away, whatever really happened */
     public static Report run(Model model, Event e, boolean total, int threads) {
         World w = model.world;
-        double[][] before = w.transits.mean(e.era().from, e.era().to), after = w.transits.mean(e.from(), e.to());
+        double[][] before = w.transits.mean(e.era().from(), e.era().to()), after = w.transits.mean(e.from(), e.to());
         double[] share = new double[ShipType.COUNT];
         double[][] byDay = new double[ShipType.COUNT][DAYS + 1];
         for (int t = 0; t < share.length; t++) {

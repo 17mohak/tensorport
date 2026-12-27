@@ -15,10 +15,13 @@ public final class Demand {
     public final RouteBook book;
     public final List<Calibrator.Flow> flows;
     public final double perDay;
+    /** Share of each ship type that stays out of the Red Sea whatever else happens, or null if none does. */
+    final double[] standing;
     private final double[] cumulative;
     private final AtomicReferenceArray<Track> tracks;
 
-    public Demand(World world, RouteBook book, List<Calibrator.Flow> flows) {
+    public Demand(World world, RouteBook book, List<Calibrator.Flow> flows, double[] standing) {
+        this.standing = standing;
         this.world = world;
         this.book = book;
         this.flows = flows;
@@ -41,6 +44,18 @@ public final class Demand {
             out[n++] = new Order(f, r.nextBoolean(), t, speed, r.nextDouble(), r.nextDouble());
         }
         return Arrays.copyOf(out, n);
+    }
+
+    /**
+     * Whether this ship already keeps out of the Red Sea: its shortest route goes through and it sails another, or it
+     * does not go there and is one of the cautious.
+     */
+    boolean staysOut(Order o) {
+        if (standing == null) return false;
+        RouteBook.Route[] routes = pair(o).routes();
+        int bit = SeaNetwork.bit(Model.RED_SEA);
+        if ((routes[flows.get(o.flow()).route()].gates() & bit) != 0) return false;
+        return (routes[0].gates() & bit) != 0 || o.caution() < standing[flows.get(o.flow()).type()];
     }
 
     RouteBook.Pair pair(Order o) {

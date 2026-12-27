@@ -92,7 +92,7 @@ public final class RunFile {
 
         Demand demand = o.demand();
         int m = ships.size();
-        ByteBuffer kind = buffer(m), from = buffer(m), to = buffer(m), extraNm = buffer(4 * m), extraDays = buffer(4 * m);
+        ByteBuffer kind = buffer(m), from = buffer(m), to = buffer(m), extraNm = buffer(4 * m), extraDays = buffer(4 * m), extraFuel = buffer(4 * m);
         for (int v : ships.keySet()) {
             Demand.Order order = r.orders[v];
             kind.put((byte) demand.flows.get(order.flow()).type());
@@ -100,12 +100,14 @@ public final class RunFile {
             to.put((byte) demand.destination(order).id());
             extraNm.putFloat((float) (r.nm[v] - o.normal().nm[v]));
             extraDays.putFloat((float) (r.arrives[v] - o.normal().arrives[v]));
+            extraFuel.putFloat((float) (r.fuel[v] - o.normal().fuel[v]));
         }
         add("shipType", "u8", kind);
         add("shipFrom", "u8", from);
         add("shipTo", "u8", to);
         add("shipExtraNm", "f32", extraNm);
         add("shipExtraDays", "f32", extraDays);
+        add("shipExtraFuel", "f32", extraFuel);
 
         double open = o.scenario().closures().isEmpty() ? 0 : o.scenario().closures().getFirst().start();
         double shut = o.scenario().closures().isEmpty() ? o.scenario().days() : Math.min(o.scenario().days(), o.scenario().closures().getFirst().end());
@@ -113,7 +115,7 @@ public final class RunFile {
         add("laneClosed", "f32", floats(Study.laneFlow(w.net, r, open, shut)));
 
         Map<String, Object> h = new LinkedHashMap<>();
-        h.put("version", 1);
+        h.put("version", 2);
         h.put("days", o.scenario().days());
         h.put("seed", o.scenario().seed());
         h.put("speedUp", o.scenario().speedUp());
@@ -121,11 +123,13 @@ public final class RunFile {
         h.put("from", open);
         h.put("to", shut);
         h.put("era", o.era().name());
+        h.put("fittedFrom", o.era().from().toString());
+        h.put("fittedTo", o.era().to().toString());
         h.put("day0", o.day0() == null ? null : o.day0().toString());
         h.put("oneMarkIs", every);
         Study.Cost c = o.cost();
         h.put("cost", ordered("nm", c.nm(), "shipDays", c.shipDays(), "fuel", c.fuel(), "co2", c.co2(),
-                "diverted", c.diverted(), "waited", c.waited(), "cancelled", c.cancelled()));
+                "containerDays", c.daysByType()[ShipType.CONTAINER.ordinal()], "diverted", c.diverted(), "waited", c.waited(), "cancelled", c.cancelled()));
         h.put("range", range);
         h.put("normal", daily(o.normal()));
         h.put("model", daily(r));

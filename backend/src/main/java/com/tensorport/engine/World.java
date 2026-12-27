@@ -43,6 +43,10 @@ public final class World {
         }
     }
 
+    public World with(Transits newer) {
+        return new World(net, chokepoints, zones, newer);
+    }
+
     public Chokepoint chokepoint(int id) {
         return chokepoints.get(id - 1);
     }
@@ -156,6 +160,22 @@ public final class World {
                 }
                 return new Transits(start, days.toArray(int[][][]::new));
             }
+        }
+
+        /**
+         * These counts with some days replaced or added. {@code fresh} is [day][gate - 1][type] from {@code from} on,
+         * and must follow on without a gap.
+         */
+        public Transits with(LocalDate from, int[][][] fresh) {
+            int at = index(from);
+            if (at < 0 || at > counts.length) throw new IllegalArgumentException("a gap before " + from);
+            int[][][] all = java.util.Arrays.copyOf(counts, Math.max(counts.length, at + fresh.length));
+            System.arraycopy(fresh, 0, all, at, fresh.length);
+            return new Transits(start, all);
+        }
+
+        public boolean sameAs(Transits o) {
+            return start.equals(o.start) && java.util.Arrays.deepEquals(counts, o.counts);
         }
 
         public int days() {

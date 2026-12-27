@@ -1,5 +1,6 @@
 package com.tensorport.web;
 
+import com.tensorport.engine.NowFacts;
 import com.tensorport.engine.SeaNetwork;
 import com.tensorport.engine.Study;
 import java.util.List;
@@ -33,13 +34,13 @@ public class Api {
         return Map.of("ready", engine.ready());
     }
 
-    /** One simulated closure as a gzipped run file. The same address always gives the same bytes. */
+    /** One simulated closure as a gzipped run file. Until new counts arrive, the same address gives the same bytes. */
     @GetMapping("/run")
     public ResponseEntity<byte[]> run(@RequestParam List<Integer> close, @RequestParam(defaultValue = "30") int days,
                                       @RequestParam(defaultValue = "100") int share, @RequestParam(defaultValue = "0") int speed,
                                       @RequestParam(defaultValue = "7") long seed) {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
-                .cacheControl(CacheControl.maxAge(java.time.Duration.ofDays(1)).cachePublic())
+                .cacheControl(CacheControl.maxAge(java.time.Duration.ofHours(1)).cachePublic())
                 .body(engine.run(check(close, days, share, speed, seed)));
     }
 
@@ -49,6 +50,12 @@ public class Api {
                              @RequestParam(defaultValue = "100") int share, @RequestParam(defaultValue = "0") int speed,
                              @RequestParam(defaultValue = "7") long seed) {
         return engine.range(check(close, days, share, speed, seed));
+    }
+
+    /** What the voyages are fitted to, and what today's detours round the Red Sea cost. */
+    @GetMapping("/now")
+    public NowFacts now() {
+        return engine.facts();
     }
 
     @GetMapping("/live")

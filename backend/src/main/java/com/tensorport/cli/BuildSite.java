@@ -25,7 +25,7 @@ public final class BuildSite {
 
     private static final int THREADS = 5;
     /** Chokepoints prepared ahead, each closed for 30 days. The page opens on the first. */
-    private static final int[] READY = {1, 2, 4, 5, 6, 8, 11};
+    private static final int[] READY = {1, 2, 4, 5, 7, 8, 11};
 
     public static void main(String[] args) throws IOException {
         Path out = Path.of(args[0]);
@@ -35,7 +35,8 @@ public final class BuildSite {
         json(out.resolve("world.json"), world(model.world));
         Files.write(out.resolve("live.json"), World.class.getResourceAsStream("/data/live.json").readAllBytes());
         Scenario calm = new Scenario(List.of(), 60, 0, 7);
-        save(out, "normal", RunFile.write(model.world, Study.run(model, Model.Era.BEFORE_RED_SEA, calm, THREADS), null));
+        save(out, "normal", RunFile.write(model.world, Study.run(model, model.now(), calm, THREADS), null));
+        json(out.resolve("now.json"), NowFacts.of(model));
         if (args.length > 1 && args[1].equals("fast")) return;
         Map<String, Object> tests = new LinkedHashMap<>();
         tests.put("redSea", Backtest.run(model, Backtest.RED_SEA, false, THREADS));
@@ -44,7 +45,7 @@ public final class BuildSite {
         json(out.resolve("backtest.json"), tests);
 
         List<String> ready = new ArrayList<>();
-        Model.Era now = Model.Era.BEFORE_RED_SEA;
+        Model.Era now = model.now();
         for (int gate : READY) {
             for (int days : gate == 1 ? new int[] {6, 30} : new int[] {30}) {
                 Scenario s = Study.closing(List.of(gate), days, 1, 0, 7);

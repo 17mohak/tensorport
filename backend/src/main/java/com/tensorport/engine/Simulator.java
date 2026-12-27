@@ -79,7 +79,7 @@ public final class Simulator {
         Track track;
         double knots, since, from; // at mile `from` at time `since`
         int nextGate, waitsFor, wait = -1;
-        boolean diverted, holding, stopped;
+        boolean diverted, holding, stopped, staysOut;
         int version; // events queued before the last change of plan carry an older number
     }
 
@@ -89,7 +89,7 @@ public final class Simulator {
     private final Map<Integer, SeaNetwork.Tree[]> detours = new LinkedHashMap<>(8, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Integer, SeaNetwork.Tree[]> e) {
-            return size() > 4;
+            return size() > 5;
         }
     };
 
@@ -153,7 +153,7 @@ public final class Simulator {
         }
 
         int avoided(Ship s, double t) {
-            int m = 0;
+            int m = s.staysOut ? SeaNetwork.bit(Model.RED_SEA) : 0;
             for (Scenario.Closure c : sc.closures())
                 if (s.order.caution() < c.shareAt(s.type, t)) m |= SeaNetwork.bit(c.gate());
             return m;
@@ -167,6 +167,7 @@ public final class Simulator {
             s.type = type.ordinal();
             s.knots = type.knots * s.order.speed() * p.speed();
             s.track = demand.usual(s.order);
+            s.staysOut = demand.staysOut(s.order);
             s.since = t;
             int shut = avoided(s, t) & s.track.gateMask(0);
             if (shut != 0) {

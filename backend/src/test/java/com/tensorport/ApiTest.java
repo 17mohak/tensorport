@@ -55,6 +55,12 @@ class ApiTest {
     }
 
     @Test
+    void saysWhichWeeksItIsFittedTo() throws Exception {
+        mvc.perform(get("/api/now")).andExpect(status().isOk()).andExpect(jsonPath("$.to").value("2026-12-20"))
+                .andExpect(jsonPath("$.from").value("2026-11-23")).andExpect(jsonPath("$.burn.fuel").isNumber());
+    }
+
+    @Test
     void worksWithEveryServiceOffline() throws Exception {
         mvc.perform(get("/api/live")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.traffic.length()").value(28)).andExpect(jsonPath("$.trafficTo").value("2026-12-20"));

@@ -21,7 +21,7 @@ class SimulationTest {
     @Test
     void fittedVoyagesReproduceTheCountedTraffic() {
         Model.Era era = Model.Era.BEFORE_RED_SEA;
-        double[][] seen = model.world.transits.mean(era.from, era.to);
+        double[][] seen = model.world.transits.mean(era.from(), era.to());
         double[][] got = new double[SeaNetwork.GATES][ShipType.COUNT];
         for (Calibrator.Flow f : model.demand(era).flows) {
             int m = model.book.pairs.get(f.pair()).routes()[f.route()].gates();
@@ -124,5 +124,42 @@ class SimulationTest {
         ShipType c = ShipType.CONTAINER;
         double main = c.fuelPerDay(c.knots) - c.otherFuelPerDay;
         assertEquals(8 * main, c.fuelPerDay(2 * c.knots) - c.otherFuelPerDay, 1e-9);
+    }
+
+    @Test
+    void liveModeIsFittedToTheLastFourWeeks() {
+        Model.Era now = model.now();
+        assertEquals(model.world.transits.end(), now.to());
+        assertEquals(27, java.time.temporal.ChronoUnit.DAYS.between(now.from(), now.to()));
+        double miss = Study.misfit(model, now);
+        System.out.printf("NOW %s to %s misfit %.2f%%%n", now.from(), now.to(), 100 * miss);
+        assertTrue(miss < 0.02);
+    }
+
+    /** Closing the Cape must not send ships that avoid the Red Sea straight into it. */
+    @Test
+    void shipsThatKeepOutOfTheRedSeaStayOut() {
+        Study.Outcome cape = Study.run(model, model.now(), Study.closing(List.of(7), 30, 1, 0, 7), 4);
+        double before = Arrays.stream(cape.normal().daily(4), 13, 33).average().orElseThrow();
+        double during = Arrays.stream(cape.closed().daily(4), 13, 33).average().orElseThrow();
+        assertTrue(during < before + 20, "Bab el-Mandeb went from " + before + " to " + during);
+    }
+
+    @Test
+    void todaysDetourCostSitsBetweenTheTwoRealCounts() {
+        Study.Burn b = Study.burn(model);
+        assertTrue(b.least() > 5 && b.least() <= b.ships() && b.ships() <= b.most(), b.toString());
+        assertTrue(b.fuel() > 0 && b.nm() / b.ships() > 1500, "a detour round Africa is thousands of miles: " + b);
+    }
+
+    @Test
+    void newCountsMoveTheWindowAndOldOnesDoNot() {
+        World.Transits t = model.world.transits;
+        int[][][] day = new int[1][SeaNetwork.GATES][ShipType.COUNT];
+        for (int g = 0; g < SeaNetwork.GATES; g++) for (int k = 0; k < ShipType.COUNT; k++) day[0][g][k] = t.count(t.days() - 1, g + 1, k);
+        assertTrue(t.with(t.end(), day).sameAs(t));
+        World.Transits next = t.with(t.end().plusDays(1), day);
+        assertEquals(t.end().plusDays(1), model.with(next).now().to());
+        assertThrows(IllegalArgumentException.class, () -> t.with(t.end().plusDays(3), day));
     }
 }
