@@ -1,67 +1,13 @@
-version: '3.8'
-
 services:
-  database:
-    image: postgis/postgis:15-3.3
-    container_name: tensorport-db
+  engine:
+    build: ./backend
+    ports: ["8082:8082"]
     environment:
-      POSTGRES_USER: tensorport_user
-      POSTGRES_PASSWORD: tensorport_password
-      POSTGRES_DB: tensorport_db
-    ports:
-      - "5432:5432"
-    volumes:
-      - tensorport-db-data:/var/lib/postgresql/data
-    networks:
-      - tensorport-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U tensorport_user -d tensorport_db"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: tensorport-backend
-    ports:
-      - "8080:8080"
-    environment:
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://database:5432/tensorport_db
-      - SPRING_DATASOURCE_USERNAME=tensorport_user
-      - SPRING_DATASOURCE_PASSWORD=tensorport_password
-      # Spring JPA properties for PostGIS/Hibernate
-      - SPRING_JPA_DATABASE_PLATFORM=org.hibernate.spatial.dialect.postgis.PostgisDialect
-      - SPRING_JPA_HIBERNATE_DDL_AUTO=update
-    depends_on:
-      database:
-        condition: service_healthy
-    networks:
-      - tensorport-network
-    restart: unless-stopped
-
-  frontend:
+      TENSORPORT_ORIGINS: http://localhost:3000
+  web:
     build:
       context: ./frontend
-      dockerfile: Dockerfile
-    container_name: tensorport-frontend
-    ports:
-      - "3000:3000"
-    environment:
-      # Use an environment variable to point to the backend API
-      - NEXT_PUBLIC_API_URL=http://localhost:8080 # For client-side requests from browser
-      - SERVER_API_URL=http://backend:8080 # For SSR requests inside Docker network
-    depends_on:
-      - backend
-    networks:
-      - tensorport-network
-    restart: unless-stopped
-
-networks:
-  tensorport-network:
-    driver: bridge
-
-volumes:
-  tensorport-db-data:
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8082
+    ports: ["3000:80"]
+    depends_on: [engine]
