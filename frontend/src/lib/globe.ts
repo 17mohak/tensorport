@@ -2,6 +2,7 @@ import type { Lanes, Run } from "./data";
 import { legPosition } from "./data";
 import { between, distanceNm, FLAT, project, RAD, RING, type View, wrap } from "./project";
 import { BEZEL, LANE, LINE, RIM, SHIP } from "./shaders";
+import { ALL_TYPES, rgb, SHIPS } from "./ships";
 
 type Program = { id: WebGLProgram; u: (name: string) => WebGLUniformLocation | null; a: (name: string) => number };
 
@@ -41,6 +42,10 @@ export class Globe {
   private kGoal = 1;
   private lon = 45 * RAD;
   private lat = LANDING_LAT;
+  /** Ships in colour, or in white and told apart by shape alone. */
+  coloured = true;
+  /** One bit for each ship type drawn. */
+  shown = ALL_TYPES;
   private dive = 0;
   private diveGoal = 0;
   /** Longitude when the dive began, and how far the globe turns on the way. */
@@ -192,7 +197,7 @@ export class Globe {
     const away = 1 - ease(part(u, 0, 0.52));
     const k = u >= 1 ? this.k : this.stayRound ? 1 : 1 - ease(part(u, 0.44, 1));
     // live mode sits above the timeline and, when flat, between the side columns; phones have the whole box
-    const foot = wide ? (h > 780 ? 188 : 156) : 0, room = h - foot, ring = RING.outer + 0.02;
+    const foot = wide ? (h > 780 ? 226 : 190) : 0, room = h - foot, ring = RING.outer + 0.02;
     const globe = wide ? Math.min(w * 0.3, (room - 20) / 2 / ring) : Math.min(w * 0.42, (h * 0.44) / ring);
     const map = wide ? Math.min((w - 400) / (2 * Math.PI), (room - 84) / Math.PI) : Math.max(w / (2 * Math.PI), (h * 0.62) / Math.PI);
     const landing = wide ? Math.max(h, 700) * 0.42 : Math.min(w * 0.47, h * 0.4);
@@ -222,7 +227,7 @@ export class Globe {
     const v = this.view();
     let best: number | null = null, d = within;
     for (let i = 0; i < r.legT0.length; i++) {
-      if (this.time < r.legT0[i] || this.time >= r.legT1[i]) continue;
+      if (this.time < r.legT0[i] || this.time >= r.legT1[i] || !(this.shown >> r.shipType[r.legShip[i]] & 1)) continue;
       const p = project(v, ...legPosition(r, i, this.time));
       if (p.facing <= 0) continue;
       const e = Math.hypot(p.x - x, p.y - y);
@@ -334,7 +339,11 @@ export class Globe {
       gl.bindTexture(gl.TEXTURE_2D, this.owned.texture);
       gl.uniform1i(this.ship.u("uTrack"), 0);
       gl.uniform1f(this.ship.u("uTime"), this.time);
-      gl.uniform1f(this.ship.u("uDot"), dpr * Math.min(1.6, Math.max(0.8, v.scale / 330)));
+      // from small marks to outlines with deck lines as you zoom in
+      gl.uniform1f(this.ship.u("uDot"), dpr * mix(10.5, 10.5 * Math.min(4.2, Math.max(1, v.scale / 190)), part(this.dive, 0.7, 1)));
+      gl.uniform3fv(this.ship.u("uColours"), SHIPS.flatMap((s) => rgb(s.colour)));
+      gl.uniform1f(this.ship.u("uColour"), this.coloured ? ease(part(this.dive, 0.7, 1)) : 0); // colour arrives with live mode
+      gl.uniform1i(this.ship.u("uShown"), this.dive > 0 ? this.shown : ALL_TYPES);
       gl.uniform1f(this.ship.u("uBack"), 0.08);
       gl.bindVertexArray(this.shipsVao.vao);
       gl.drawArrays(gl.POINTS, 0, this.shipsVao.count);
@@ -389,7 +398,7 @@ export class Globe {
 
   private buildShips(run: Run) {
     const { gl } = this, n = run.legT0.length;
-    const leg = new Float32Array(4 * n), span = new Uint32Array(2 * n), state = new Float32Array(run.legState);
+    const leg = new Float32Array(4 * n), span = new Uint32Array(2 * n), state = new Float32Array(run.legState), type = Float32Array.from(run.legShip, (s) => run.shipType[s]);
     for (let i = 0; i < n; i++) {
       leg.set([run.legT0[i], run.legT1[i], run.legA[i], run.legB[i]], 4 * i);
       span[2 * i] = run.trackStart[run.legTrack[i]];
@@ -406,6 +415,7 @@ export class Globe {
       this.attribute(this.ship, "aLeg", leg, 4, 0, true);
       this.attribute(this.ship, "aSpan", span, 2, 0, true);
       this.attribute(this.ship, "aState", state, 1, 0, true);
+      this.attribute(this.ship, "aType", type, 1, 0, true);
     }, n, true);
   }
 

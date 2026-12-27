@@ -124,7 +124,7 @@ out float vHalf;
 vec2 ring(float d, float rho) {
   float r = 1.0 + (rho - 1.0) * uCurl;
   float bend = uCurl > 0.002 ? r * (1.0 - cos(uK * d)) / uK : uCurl * d * d * 0.5;
-  float flat_ = min(PI / 2.0 + uCentre.y + 0.03, uFloor / uScale) + rho - 1.035;
+  float flat_ = min(PI / 2.0 + uCentre.y + 0.03, uFloor / uScale) + (rho - 1.035) * min(1.0, 170.0 / uScale);
   float x = r * sin(uK * d) / uK, y = mix(flat_, rho, uCurl) - bend;
   return vec2(x * uTurn.x - y * uTurn.y, -(x * uTurn.y + y * uTurn.x)) * uScale;
 }
@@ -151,19 +151,28 @@ export const SHIP = {
 in vec4 aLeg;   // t0, t1, miles at t0, miles at t1
 in uvec2 aSpan; // first and last point of the track
 in float aState;
+in float aType;
 uniform sampler2D uTrack;
+uniform vec3 uColours[5];
+uniform float uColour; // 0 white, 1 coloured
+uniform int uShown;     // one bit for each ship type
 uniform float uTime;
 uniform float uDot;
 uniform float uBack;
 out float vLight;
 flat out float vState;
 flat out float vSize;
+flat out int vType;
+flat out vec2 vAhead;
+flat out vec3 vInk;
 vec4 pointAt(uint i) { return texelFetch(uTrack, ivec2(int(i & 2047u), int(i >> 11u)), 0); }
 vec3 ball(vec2 d) { d = radians(d); return vec3(cos(d.y) * cos(d.x), cos(d.y) * sin(d.x), sin(d.y)); }
 void main() {
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   gl_PointSize = 1.0;
-  vLight = 0.0; vState = aState; vSize = 1.0;
+  vLight = 0.0; vState = aState; vSize = 1.0; vType = int(aType); vAhead = vec2(0.0, 1.0);
+  vInk = mix(vec3(1.0), uColours[vType], uColour);
+  if ((uShown >> vType & 1) == 0) return;
   if (uTime < aLeg.x || uTime >= aLeg.y) return;
   float miles = mix(aLeg.z, aLeg.w, (uTime - aLeg.x) / max(1e-6, aLeg.y - aLeg.x));
   uint lo = aSpan.x, hi = aSpan.y;
@@ -177,19 +186,59 @@ void main() {
   vec3 p = sheet(lon, lon, lat);
   vLight = mix(uBack, 1.0, near(p.z));
   gl_Position = clip(p.xy);
-  vSize = uDot * (aState < 0.5 ? 2.7 : aState < 1.5 ? 4.2 : 6.5);
+  // the bow points along the track, as it runs on the sheet
+  vec3 w = v + (ball(b.xy) - ball(a.xy)) * 0.02;
+  vec3 q = sheet(lon + wrap(atan(w.y, w.x) - lon), lon, atan(w.z, length(w.xy)));
+  vec2 ahead = q.xy - p.xy;
+  if (dot(ahead, ahead) > 0.0) vAhead = normalize(ahead);
+  vSize = uDot * (aState < 0.5 ? 1.0 : aState < 1.5 ? 1.3 : 1.55);
   gl_PointSize = vSize;
 }`,
   fragment: `${FRAGMENT}
 in float vLight;
 flat in float vState;
 flat in float vSize;
+flat in int vType;
+flat in vec2 vAhead;
+flat in vec3 vInk;
 out vec4 colour;
+float box(vec2 p, vec2 b) { vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
+float slope(vec2 p, vec2 a, vec2 b) { vec2 n = normalize(vec2(b.y - a.y, a.x - b.x)); return dot(p - a, n); }
+/** Distance to the outline of each type, bow up, in the units of OUTLINES in ships.ts: -10 to 10. */
+float hull(vec2 p) {
+  vec2 m = vec2(abs(p.x), p.y);
+  if (vType == 0) return max(box(p, vec2(4.0, 10.0)), slope(m, vec2(0.0, 10.0), vec2(4.0, 5.0)) * -1.0);
+  if (vType == 1) return (m.x / 5.0 + abs(p.y) / 10.0 - 1.0) * 4.47;
+  if (vType == 2) return max(-p.y - 8.0, slope(m, vec2(0.0, 9.0), vec2(6.0, -8.0)) * -1.0);
+  if (vType == 3) return box(p, vec2(6.0));
+  return length(vec2(p.x, max(abs(p.y) - 6.0, 0.0))) - 4.0;
+}
+/** Deck lines that only show once a ship is drawn large. */
+float deck(vec2 p) {
+  if (vType == 0) return min(abs(mod(p.y + 1.5, 3.0) - 1.5), abs(p.x) + step(4.0, p.y) * 9.0);
+  if (vType == 1) return p.y > -6.0 && p.y < 7.0 ? abs(length(vec2(p.x, mod(p.y + 6.0, 3.4) - 1.7)) - 1.1) : 9.0;
+  if (vType == 2) return min(abs(p.y + 4.5), abs(p.x) + step(-4.5, -p.y) * 9.0);
+  if (vType == 3) return min(abs(abs(p.x) - 3.6), abs(p.y - 3.6));
+  return min(abs(p.x), abs(abs(p.y) - 3.0) + step(1.8, abs(p.x)) * 9.0);
+}
 void main() {
-  float r = length(gl_PointCoord - 0.5) * vSize, edge = vSize * 0.5;
-  float fill = 1.0 - smoothstep(edge - 1.0, edge, r);
-  if (vState > 1.5) fill *= smoothstep(edge - 2.4, edge - 1.4, r); // waiting ships are rings
-  float light = vState < 0.5 ? 0.85 : 1.0;
-  colour = vec4(1.0, 1.0, 1.0, fill * light * vLight);
+  vec2 d = vec2(gl_PointCoord.x - 0.5, 0.5 - gl_PointCoord.y);
+  float unit = 26.0 / vSize; // outline units in one pixel
+  vec2 p = vec2(d.x * vAhead.y - d.y * vAhead.x, dot(d, vAhead)) * 26.0;
+  float h = hull(p), fill = 1.0 - smoothstep(-0.5 * unit, 0.5 * unit, h);
+  float big = smoothstep(17.0, 26.0, vSize);
+  float lines = (1.0 - smoothstep(0.35 * unit, 1.0 * unit, deck(p))) * big * step(h, -0.6);
+  vec3 ink = vInk * (1.0 - 0.72 * lines);
+  float light = vState < 0.5 ? 0.92 : 1.0;
+  if (vState > 0.5) { // off its usual course: a white outline. Waiting: hollow.
+    float rim = 1.0 - smoothstep(0.5 * unit, 1.5 * unit, abs(h - unit));
+    if (vState > 1.5) fill *= smoothstep(-2.4 * unit, -1.4 * unit, h);
+    ink = mix(ink, vec3(1.0), rim * (1.0 - fill * step(h, 0.0)));
+    fill = max(fill, vState > 1.5 ? 0.0 : rim);
+  }
+  // a dark edge keeps ships apart where they crowd on a lane
+  float edge = 1.0 - smoothstep(1.0 * unit, 2.4 * unit, h);
+  float cover = max(fill, edge * 0.75);
+  colour = vec4(ink * fill / max(cover, 1e-3), cover * light * vLight);
 }`,
 };

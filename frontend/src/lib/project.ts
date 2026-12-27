@@ -35,6 +35,9 @@ export function project(v: View, lonDeg: number, latDeg: number) {
 /** The ring round the globe: its inner and outer edge, in globe radii. */
 export const RING = { inner: 1.035, outer: 1.165, label: 1.1 };
 
+/** Zooming in on the flat map spreads the ruler's ticks but must not make it any deeper. */
+export const rulerDepth = (scale: number) => Math.min(1, 170 / scale);
+
 /**
  * A point on the ring at a longitude. Rolled up, the ring is a circle whose index reads the longitude the globe faces.
  * It unrolls with the same curvature as the globe, so on the flat map it is a straight ruler of true longitudes.
@@ -42,7 +45,7 @@ export const RING = { inner: 1.035, outer: 1.165, label: 1.1 };
  */
 export function ringPoint(v: View, lonDeg: number, rho: number) {
   const k = Math.max(v.k, FLAT), d = wrap(lonDeg * RAD - v.lon), r = 1 + (rho - 1) * v.k;
-  const flat = Math.min(Math.PI / 2 + v.lat + 0.03, v.floor / v.scale) + rho - RING.inner;
+  const flat = Math.min(Math.PI / 2 + v.lat + 0.03, v.floor / v.scale) + (rho - RING.inner) * rulerDepth(v.scale);
   const x = (r * Math.sin(k * d)) / k;
   // below the smallest curvature the bend is taken as k d²/2, which reaches exactly zero: a ruler must be straight
   const bend = v.k > FLAT ? (r * (1 - Math.cos(k * d))) / k : (v.k * d * d) / 2;

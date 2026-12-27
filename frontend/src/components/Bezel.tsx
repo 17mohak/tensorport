@@ -2,7 +2,7 @@
 
 import { useImperativeHandle, useRef, type Ref } from "react";
 import type { Frame } from "@/lib/globe";
-import { RAD, RING, ringPoint } from "@/lib/project";
+import { RAD, RING, ringPoint, rulerDepth } from "@/lib/project";
 
 const LONGITUDES = Array.from({ length: 12 }, (_, i) => i * 30 - 150);
 
@@ -15,14 +15,14 @@ export function Bezel({ ref }: { ref: Ref<BezelHandle> }) {
 
   useImperativeHandle(ref, () => ({
     update({ view: v, dive }) {
-      const lon = v.lon / RAD;
-      box.current?.style.setProperty("--mark", Math.max(11, Math.min(17, 0.046 * v.scale)).toFixed(1) + "px");
+      const lon = v.lon / RAD, depth = v.scale * (v.k + (1 - v.k) * rulerDepth(v.scale)); // the ring's own scale
+      box.current?.style.setProperty("--mark", Math.max(11, Math.min(17, 0.046 * depth)).toFixed(1) + "px");
       LONGITUDES.forEach((l, i) => {
         const p = ringPoint(v, l, RING.label + (dive < 1 ? 0.028 * (v.turn / (Math.PI / 2)) : 0)), el = labels.current[i];
         if (el) el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -50%) rotate(${p.tilt.toFixed(4)}rad)`;
       });
       const at = ringPoint(v, lon, RING.outer);
-      if (index.current) index.current.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px) rotate(${v.turn.toFixed(4)}rad) scale(${((RING.outer - RING.inner) * v.scale / 38).toFixed(3)})`; // spans the ring
+      if (index.current) index.current.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px) rotate(${v.turn.toFixed(4)}rad) scale(${((RING.outer - RING.inner) * depth / 38).toFixed(3)})`; // spans the ring
       if (reading.current) {
         reading.current.style.transform = `translate(${(at.x - 26).toFixed(1)}px, ${at.y.toFixed(1)}px) translate(-100%, -50%)`;
         reading.current.style.opacity = String(Math.max(0, 1 - dive * 9));
