@@ -69,6 +69,10 @@ The engine reads the counts every hour. When new ones appear it fits the voyages
 
 Refresh the data with `python tools/fetch_data.py raw`, `pdftotext raw/pub151.pdf raw/pub151.txt`, `python tools/build_data.py raw` (needs numpy and scipy), then `BuildSite` as described in [DEPLOY.md](DEPLOY.md).
 
+### Chaos mode
+
+Lift the red cover on the landing page, turn the key and hold the button. It is a game: the weapons are made up, and a hit closes the water within 300 nautical miles for 30 days. What ships do about it is worked out in the browser by a second, smaller engine (`frontend/src/lib/chaos/fleet.ts`) that follows the same rules as the Java one. For six 30-day closures its extra miles, fuel and number of ships turned are within 25% of the Java engine's, which a test checks. It follows one ship in nine and leaves out ordinary canal queues.
+
 ## Limits
 
 - Ships on screen are simulated. There is no free worldwide feed of live ship positions, and this does not pretend to be one.
