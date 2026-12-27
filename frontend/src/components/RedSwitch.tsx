@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { sound } from "@/lib/chaos/sound";
 
 const NOTES = ["Please leave the cover down.", "Put it back.", "Hold the button down.", "Keep holding."];
 const HOLD = 1300; // milliseconds, as long as the ring takes to fill
@@ -13,28 +14,34 @@ type Props = { visit: number; onArm: () => void; onFire: () => void; trouble: st
 export function RedSwitch({ onArm, onFire, trouble }: Props) {
   const [step, setStep] = useState(0); // 0 covered, 1 open, 2 key turned, 3 held down
   const [small, setSmall] = useState(false);
-  const wait = useRef(0);
+  const wait = useRef(0), hum = useRef(() => {});
   useEffect(() => () => clearTimeout(wait.current), []);
 
   const turn = () => {
-    if (step > 1) return setStep(1);
     if (tooSmall()) return setSmall(true);
+    sound.wake();
+    sound.play("key");
+    if (step > 1) return setStep(1);
     setStep(2);
     onArm();
   };
   const fire = () => {
     wait.current = 0;
+    sound.wake();
+    sound.play("dark");
     onFire();
   };
   const press = () => {
     if (step !== 2 || trouble) return;
     setStep(3);
+    hum.current = sound.play("charge");
     wait.current = window.setTimeout(fire, HOLD);
   };
   const release = () => {
     if (!wait.current) return;
     clearTimeout(wait.current);
     wait.current = 0;
+    hum.current();
     setStep(2);
   };
   const key = (e: React.KeyboardEvent) => e.key === " " || e.key === "Enter";
@@ -49,7 +56,7 @@ export function RedSwitch({ onArm, onFire, trouble }: Props) {
           onClick={(e) => e.detail === 0 && step === 2 && !trouble && fire() /* a screen reader can press but not hold */}>
           <svg viewBox="0 0 44 44" aria-hidden><circle cx="22" cy="22" r="20" pathLength={1} /></svg>
         </button>
-        <button type="button" className="cover" aria-expanded={step > 0} aria-label={step ? "Close the red cover" : "Lift the red cover"} onClick={() => setStep(step ? 0 : 1)}>
+        <button type="button" className="cover" aria-expanded={step > 0} aria-label={step ? "Close the red cover" : "Lift the red cover"} onClick={() => { sound.wake(); sound.play("cover"); setStep(step ? 0 : 1); }}>
           <span className="front" /><span className="lip" />
         </button>
       </div>

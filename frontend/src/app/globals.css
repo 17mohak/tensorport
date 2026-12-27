@@ -137,7 +137,7 @@ html[data-direct] .app[data-stage="chaos"] { visibility: hidden; }
 .hud h2 { font-size: 15px; font-weight: 700; }
 .hud header { position: absolute; inset: 0 0 auto; padding: 22px 40px; display: flex; align-items: center; gap: 26px; font-size: 15px; background: linear-gradient(#000c, #0000); }
 .hud header b { font-size: 18px; }
-.hud header p { color: #cfcfcf; font-size: 13px; margin-right: auto; }
+.hud header p { color: #cfcfcf; font-size: 13px; margin-right: auto; } .hud header button { white-space: nowrap; }
 .hud header button:not(.solid) { text-decoration: underline; text-decoration-color: #777; text-underline-offset: 3px; }
 .hud .shut, .hud .toll { position: absolute; top: 104px; display: grid; gap: 12px; align-content: start; font-size: 14px; }
 .hud .shut, .hud .toll { background: #000b; box-shadow: 0 0 18px 16px #000b; }
@@ -181,13 +181,34 @@ html[data-direct] .app[data-stage="chaos"] { visibility: hidden; }
 .arsenal input:checked + span { background: #fff; color: #000; }
 .arsenal input:focus-visible + span { outline: 2px solid #fff; outline-offset: -4px; }
 .arsenal input:checked:focus-visible + span { outline-color: #000; }
+.arsenal b { position: absolute; right: 5px; top: 4px; min-width: 15px; padding: 0 3px; border-radius: 8px; background: #fff; color: #000; font-size: 10px; line-height: 15px; text-align: center; }
+.arsenal input:checked + span b { background: #000; color: #fff; }
+.arsenal input:disabled { cursor: not-allowed; } .arsenal input:disabled + span { color: #5f5f5f; background: #000; }
+.hud .mute { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.hud .mute svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.stars { display: inline-flex; gap: 3px; vertical-align: -3px; }
+.stars svg { width: 17px; height: 17px; fill: none; stroke: #9a9a9a; stroke-width: 1.3; stroke-linejoin: round; }
+.stars svg[data-lit] { fill: #fff; stroke: #fff; }
+.hud .trial { display: grid; gap: 7px; padding: 12px; border: 1px solid #fff; background: #000; }
+.hud .trial h2 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.hud .trial .now { display: flex; justify-content: space-between; align-items: baseline; color: #fff; } .hud .trial .now b { font-size: 19px; }
+.hud .trial .goals { font-size: 12px; }
+.hud .trial button { justify-self: start; text-decoration: underline; text-underline-offset: 3px; }
+.trials .list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.trials .list button { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-content: start; width: 100%; height: 100%; padding: 14px; border: 1px solid #5a5a5a; border-radius: 3px; }
+.trials .list button:hover, .trials .list button:focus-visible { border-color: #fff; background: #161616; }
+.trials .list b { font-size: 16px; } .trials .list span:not(.stars), .trials .list small { grid-column: 1 / -1; color: #cfcfcf; font-size: 13px; } .trials .list small { color: #a6a6a6; font-size: 12px; align-self: end; }
+.trials .stars { justify-self: start; } .trials > div > .stars svg { width: 44px; height: 44px; }
+.trials .score { font-size: 34px; line-height: 1.1; font-weight: 700; color: #fff; letter-spacing: -0.02em; }
+.trials .choices { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; } .trials .choices button:not(.solid) { text-decoration: underline; text-underline-offset: 3px; color: #fff; }
+@media (max-width: 700px) { .trials .list { grid-template-columns: 1fr; } }
 @media (max-width: 1290px) { .arsenal { gap: 8px; } .arsenal span { width: 54px; font-size: 10.5px; } }
 @media (max-width: 1100px) {
   .arsenal span { width: 34px; font-size: 0; gap: 0; padding: 7px 0; } .arsenal svg { width: 20px; height: 20px; }
   .hud footer { gap: 8px 12px; } .hud .key { display: none; } .hud .hint { text-align: left; } .hud footer .steps { width: 120px; }
 }
 @media (max-width: 1100px) {
-  .hud header p { display: none; } .hud header button:first-of-type { margin-left: auto; }
+  .hud header p { display: none; } .hud header b { margin-right: auto; }
   .hud .shut { width: 190px; left: 20px; } .hud .toll { right: 20px; width: 190px; } .hud .toll .grid, .hud .toll .work { display: none; }
   .hud .toll { background: #000c; box-shadow: 0 0 0 10px #000c; } .hud .shut p { background: #000c; }
   .hud header, .hud footer { padding-inline: 20px; }

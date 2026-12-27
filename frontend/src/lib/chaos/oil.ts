@@ -144,7 +144,7 @@ export class Oil {
         }
       }
     }
-    if (wrecks.length) this.nextLook = 0;
+    if (wrecks.length > 2) this.nextLook = 0; // one ship alone can wait for the next look: making every ship think again is dear
     return tankers;
   }
 

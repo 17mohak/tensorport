@@ -466,6 +466,10 @@ export class Fleet {
     return this.close(lanes, days, at, radius);
   }
 
+  isShut(lane: number): boolean {
+    return this.shut[lane] > 0;
+  }
+
   /** Every lane that passes within a circle. */
   lanesNear(at: V3, radius: number): number[] {
     const cos = Math.cos(radius), { net } = this, p = net.at, lanes: number[] = [];

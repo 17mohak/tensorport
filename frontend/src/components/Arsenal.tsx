@@ -17,8 +17,10 @@ const DRAWN: Record<Tool, string> = {
   clean: "M3 12A9 5 0 1 0 21 12A9 5 0 1 0 3 12M12 8C14 11 15 12 15 13.5A3 3 0 0 1 9 13.5C9 12 10 11 12 8",
 };
 
+type Props = { tool: Tool; onTool: (t: Tool) => void; /** How many of each are left in a challenge. Null when there is no limit. */ left: Partial<Record<Tool, number>> | null };
+
 /** One of thirteen things a click can do, in sets. Radio buttons underneath, so arrow keys and screen readers work. */
-export function Arsenal({ tool, onTool }: { tool: Tool; onTool: (t: Tool) => void }) {
+export function Arsenal({ tool, onTool, left }: Props) {
   const sets = [...new Set(ARSENAL.map((w) => w.set))];
   return (
     <div className="arsenal" role="radiogroup" aria-label="What a click does">
@@ -26,8 +28,8 @@ export function Arsenal({ tool, onTool }: { tool: Tool; onTool: (t: Tool) => voi
         <div key={set} role="group" aria-label={set}>
           {ARSENAL.filter((w) => w.set === set).map((w) => (
             <label key={w.id} title={`${w.name} (${w.key.toUpperCase()}). ${w.does}`}>
-              <input type="radio" name="chaos-tool" checked={tool === w.id} onChange={() => onTool(w.id)} />
-              <span><svg viewBox="0 0 24 24" aria-hidden><path d={DRAWN[w.id]} /></svg>{w.name}</span>
+              <input type="radio" name="chaos-tool" checked={tool === w.id} disabled={!!left && !left[w.id]} onChange={() => onTool(w.id)} />
+              <span><svg viewBox="0 0 24 24" aria-hidden><path d={DRAWN[w.id]} /></svg>{w.name}{!!left?.[w.id] && left[w.id]! < Infinity && <b aria-label={`${left[w.id]} left`}>{left[w.id]}</b>}</span>
             </label>
           ))}
         </div>

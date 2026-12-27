@@ -1,6 +1,8 @@
 import { rgb, SHIPS } from "../ships";
 import { type Closure, EARTH_NM, type Fleet, placeOn, type V3 } from "./fleet";
+import { type Challenge, Game, type Result } from "./challenges";
 import { type Force, Forces } from "./forces";
+import { type Effect, LANDING, LAUNCH, type Scene, type Spot } from "./sound";
 import { Oil, OIL, readSea } from "./oil";
 import { type Blast, BLASTS, type Tool } from "./weapons";
 import { FINISH, FIRE, GROW, LANES, POINTS, QUAD, SHRINK } from "./shaders";
@@ -81,6 +83,13 @@ export class Chaos {
   /** Told whenever something lands. */
   onHit: (s: Sunk) => void = () => {};
   /** Told when something is put in the world, or cannot be. */
+  onSound: (e: Effect, s: Spot) => void = () => {};
+  /** Told when a challenge ends, when a weapon in one is used, and when there is none left. */
+  onOver: (r: Result) => void = () => {};
+  onUsed: () => void = () => {};
+  onSpent: () => void = () => {};
+  /** The challenge under way, if any. */
+  game: Game | null = null;
   onForce: (kind: Force["kind"] | "tsunami", at: V3, sent: ReturnType<Forces["add"]>) => void = () => {};
   onCrew: (sent: ReturnType<Oil["send"]>) => void = () => {};
   private time = 0;
@@ -280,7 +289,9 @@ export class Chaos {
   /** Sends a crew to the worst of the oil. */
   help() {
     const at = this.oil.worst();
-    this.onCrew(at ? this.oil.send(at) : "no oil");
+    if (!this.allowed("clean")) return;
+    if (!at) this.onCrew("no oil");
+    else if (this.use("clean", at)) this.spend("clean", at);
   }
 
   /** The place on Earth under a point of the canvas, given in CSS pixels. */
@@ -295,31 +306,88 @@ export class Chaos {
   /** Uses whatever is chosen at a point of the canvas. */
   click(x: number, y: number) {
     const at = this.under(x, y);
-    if (at) this.use(this.tool, at);
+    if (!at || this.tool === "laser") return;
+    if (!this.allowed(this.tool)) return;
+    if (this.use(this.tool, at)) this.spend(this.tool, at);
   }
 
-  use(tool: Tool, at: V3) {
+  private allowed(tool: Tool): boolean {
+    if (!this.game || this.game.may(tool)) return true;
+    this.onSpent();
+    return false;
+  }
+
+  private spend(tool: Tool, at: V3) {
+    const heard = tool === "clean" ? "bell" : LAUNCH[tool];
+    if (heard) this.onSound(heard, this.spot(at));
+    this.game?.used(tool);
+    this.onUsed();
+  }
+
+  /** How a place sounds from here: to one side, and fainter round the back. */
+  private spot(at: V3): Spot {
+    const w = this.world(at);
+    return { pan: w[0] * 0.8, loud: w[2] > 0 ? 0.75 + 0.25 * w[2] : 0.3 };
+  }
+
+  /** What can be heard going on. */
+  get heard(): Scene {
+    const near = (kind: Force["kind"]) => Math.max(0, ...this.forces.all.filter((f) => f.kind === kind).map((f) => f.power * this.spot(f.at).loud));
+    return {
+      fires: this.hits.filter((h) => h.size > 0.3 && this.time - h.t < 45).length, storm: near("hurricane"), eruption: near("volcano"),
+      submarines: this.forces.all.filter((f) => f.kind === "submarine").length, laser: !!this.beam,
+    };
+  }
+
+  /** Begins a challenge on a fresh planet, or with null goes back to doing as you please. */
+  play(c: Challenge | null) {
+    this.reset();
+    this.fleet.restart();
+    this.game = c && new Game(c, this);
+    if (!c) return;
+    [this.yaw, this.pitch] = c.face;
+    this.spin = this.spinPitch = 0;
+    this.played = true;
+    this.near = FAR;
+  }
+
+  /** Uses something somewhere. False when it could not be done there. */
+  use(tool: Tool, at: V3): boolean {
     switch (tool) {
-      case "clean": return this.onCrew(this.oil.send(at));
-      case "missile": case "nuke": return this.fire(tool, at);
+      case "clean": {
+        const sent = this.oil.send(at);
+        this.onCrew(sent);
+        return typeof sent === "object";
+      }
+      case "missile": case "nuke":
+        this.fire(tool, at);
+        return true;
       case "cluster":
         this.fire("warhead", at);
         for (let i = 0; i < 6; i++) this.fire("warhead", this.beside(at, 330, (i * Math.PI) / 3), 0.12 + 0.11 * i);
-        return;
-      case "asteroid": return this.fire("asteroid", at, 0, 2.6);
+        return true;
+      case "asteroid":
+        this.fire("asteroid", at, 0, 2.6);
+        return true;
       case "meteors":
         for (let i = 0; i < 10; i++) this.fire("meteor", this.beside(at, 1300 * Math.sqrt(Math.random()), Math.random() * 2 * Math.PI), Math.random() * 3.2, 1.1);
-        return;
-      case "laser": return; // held, not clicked
+        return true;
+      case "laser": return false; // held, not clicked
       case "tsunami":
-        if (this.forces.isWater(at)) {
-          this.forces.quake(at);
-          this.onForce(tool, at, { days: 0 });
-        } else this.onForce(tool, at, "needs water");
-        return;
+        if (!this.forces.isWater(at)) {
+          this.onForce(tool, at, "needs water");
+          return false;
+        }
+        this.forces.quake(at);
+        this.onForce(tool, at, { days: 0 });
+        return true;
       case "volcano": this.blast(at, "eruption");
       // falls through: the eruption is a blast, and then ash
-      default: this.onForce(tool, at, this.forces.add(tool, at));
+      default: {
+        const sent = this.forces.add(tool, at);
+        this.onForce(tool, at, sent);
+        return typeof sent === "object";
+      }
     }
   }
 
@@ -350,7 +418,8 @@ export class Chaos {
       const at = this.under(x, y);
       if (!at) return;
       if (this.beam) this.beam.at = at;
-      else {
+      else if (this.allowed("laser")) {
+        this.spend("laser", at);
         this.beam = { at, last: at, left: 3.5, marks: 1 };
         this.blast(at, "burn");
       }
@@ -398,6 +467,7 @@ export class Chaos {
       if (old.closure) this.fleet.open(old.closure.id);
     }
     this.hits.push(hit);
+    this.onSound(LANDING[kind], this.spot(at));
     if (!nm) return;
     const before = this.fleet.bill.sunk, closure = this.fleet.strike(at, nm / EARTH_NM, days), sunk = this.fleet.bill.sunk - before;
     hit.closure = closure;
@@ -410,7 +480,7 @@ export class Chaos {
     this.frame = requestAnimationFrame(this.tick);
     const dt = Math.min(0.1, (now - this.last) / 1000 || 0);
     this.last = now;
-    if (this.hidden || this.asleep) return;
+    if (this.hidden || this.asleep || this.gone) return;
     this.time += dt;
     if (this.intro) this.glide();
     else {
@@ -418,6 +488,7 @@ export class Chaos {
       this.forces.step(dt * this.pace);
       this.oil.step(dt * this.pace);
       this.drag(dt);
+      if (this.game && this.painted % 10 === 0 && this.game.check()) this.onOver(this.game.result!);
     }
     if (this.spark && this.time - this.spark.t0 > 7) this.spark = null;
     if (!this.held) {
