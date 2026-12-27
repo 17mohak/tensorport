@@ -17,6 +17,7 @@ import { tooSmall } from "./RedSwitch";
 import { ShipCard } from "./ShipCard";
 import { Legend } from "./Legend";
 import { NAME } from "@/lib/name";
+import { Logo } from "./Logo";
 import { Timeline } from "./Timeline";
 import { Tour, type Step } from "./Tour";
 import { burnSums, Today } from "./Today";
@@ -462,7 +463,7 @@ export function Simulator({ facts }: { facts: Facts }) {
           if (stageNow.current === "landing") return scrollTo({ top: 0 });
           history.pushState(null, "", location.pathname);
           leave();
-        }}>{NAME}</Link>
+        }}><Logo />{NAME}</Link>
         <nav aria-label="Pages">
           <a href="/model/">How wrong is it?</a>
           <a className="more" href="/story/">How it was built</a>

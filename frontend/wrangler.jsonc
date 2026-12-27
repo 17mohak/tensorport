@@ -1,6 +1,8 @@
-// The page is plain files, which Cloudflare serves free and without a traffic limit.
+// The page is plain files, which Cloudflare serves free and without a traffic limit. The first deploy creates the address.
 {
   "name": "not-for-navigation",
   "compatibility_date": "2026-12-17",
+  "workers_dev": false,
+  "routes": [{ "pattern": "notfornavigation.mohak.codes", "custom_domain": true }],
   "assets": { "directory": "./out", "not_found_handling": "404-page" }
 }

@@ -1,3 +1,4 @@
+import { Logo } from "@/components/Logo";
 import { NAME } from "@/lib/name";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -15,7 +16,7 @@ export default function StoryPage() {
   const { tests: [cape, suez], capeFound } = facts();
   return (
     <main className="paper">
-      <Link className="back" href="/">{NAME}</Link>
+      <Link className="back" href="/"><Logo />{NAME}</Link>
       <h1>Nobody will tell you where the ships are going</h1>
       <p>
         When a strait closes, the headlines say trade is disrupted. I wanted the sum: how many ships, which way, how much further, and who pays.

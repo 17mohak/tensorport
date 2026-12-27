@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Logo } from "@/components/Logo";
 import { NAME } from "@/lib/name";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -23,7 +24,7 @@ export default function ModelPage() {
   const found = Math.round((100 * (cape.predicted - cape.before)) / (cape.after - cape.before));
   return (
     <main className="paper">
-      <Link className="back" href="/">{NAME}</Link>
+      <Link className="back" href="/"><Logo />{NAME}</Link>
       <h1>It finds {found}% of the Cape’s real surge, and misreads Hormuz</h1>
       <p>
         The model was fitted to ordinary traffic. Then it was told one thing about each real event: how many ships stopped using the
