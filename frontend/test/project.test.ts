@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { between, distanceNm, project, RAD, type View } from "../src/lib/project.ts";
+import { between, distanceNm, project, RAD, RING, ringPoint, type View } from "../src/lib/project.ts";
 
-const view = (k: number, lon = 45, lat = 16): View => ({ k, lon: lon * RAD, lat: lat * RAD, scale: 300, width: 1000, height: 800, shiftY: 0 });
+const view = (k: number, lon = 45, lat = 16): View => ({ k, lon: lon * RAD, lat: lat * RAD, scale: 300, width: 1000, height: 800, shiftX: 0, shiftY: 0, turn: 0, floor: 1e6 });
 const near = (a: number, b: number, d: number, why?: string) => assert.ok(Math.abs(a - b) <= d, `${why ?? ""} ${a} is not ${b}`);
 
 test("whatever the curvature, the point being faced sits in the middle", () => {
@@ -57,4 +57,33 @@ test("long lanes follow the surface and do not cut through the globe", () => {
 
 test("a lane over the date line takes the short way", () => {
   near(Math.abs(between([170, 0], [-170, 0], 0.5)[0]), 180, 1e-6);
+});
+
+test("rolled up, the ring is a circle and its index reads the longitude the globe faces", () => {
+  const v = view(1);
+  for (let lon = -180; lon < 180; lon += 15) {
+    const p = ringPoint(v, lon, RING.inner);
+    near(Math.hypot(p.x - 500, p.y - 400), RING.inner * 300, 1e-6);
+  }
+  const index = ringPoint(v, 45, RING.inner);
+  near(index.x, 500, 1e-6);
+  near(index.y, 400 + RING.inner * 300, 1e-6);
+  near(index.tilt, 0, 1e-9);
+});
+
+test("on the landing page the index is at the left", () => {
+  const p = ringPoint({ ...view(1), turn: Math.PI / 2 }, 45, 1.1);
+  near(p.x, 500 - 330, 1e-6);
+  near(p.y, 400, 1e-6);
+});
+
+test("unrolled, the ring is a ruler that agrees with the map above it", () => {
+  const v = view(0, 30, 0);
+  const y = ringPoint(v, 30, RING.inner).y;
+  for (let lon = -140; lon <= 200; lon += 20) {
+    const p = ringPoint(v, lon, RING.inner);
+    near(p.x, project(v, lon, 0).x, 0.05, `longitude ${lon}`);
+    near(p.y, y, 0.3);
+    assert.ok(p.y > project(v, lon, -90).y, "below the map");
+  }
 });

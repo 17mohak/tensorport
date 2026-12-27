@@ -5,7 +5,7 @@ precision highp int;
 uniform float uK;
 uniform vec2 uCentre;
 uniform vec2 uToClip;
-uniform float uShift;
+uniform vec2 uShift;
 const float PI = 3.14159265;
 float wrap(float a) { return a - 2.0 * PI * floor(a / (2.0 * PI) + 0.5); }
 vec3 sheet(float lon, float midLon, float lat) {
@@ -14,7 +14,7 @@ vec3 sheet(float lon, float midLon, float lat) {
     (sin(p) * cos(a) - cos(p) * cos(l) * sin(a)) / uK,
     sin(p) * sin(a) + cos(p) * cos(l) * cos(a));
 }
-vec4 clip(vec2 xy) { return vec4(xy * uToClip + vec2(0.0, uShift), 0.0, 1.0); }
+vec4 clip(vec2 xy) { return vec4(xy * uToClip + uShift, 0.0, 1.0); }
 float near(float facing) { return smoothstep(-0.03, 0.1, facing); }
 `;
 
@@ -94,7 +94,7 @@ void main() {
   vAcross = aCorner.y * half_;
   vMiles = aWhere.x + aCorner.x * distance(a.xy, b.xy) * 3440.0;
   vStyle = vec2(light * mix(0.13, 1.0, near(min(a.z, b.z))), dashed);
-  gl_Position = light <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : vec4(at / uPixels * 2.0 + vec2(0.0, uShift), 0.0, 1.0);
+  gl_Position = light <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : vec4(at / uPixels * 2.0 + uShift, 0.0, 1.0);
 }`,
   fragment: `${FRAGMENT}
 in float vAcross;
@@ -106,6 +106,43 @@ void main() {
   float gap = vStyle.y > 0.5 ? step(fract(vMiles / 110.0), 0.5) : 1.0;
   colour = vec4(1.0, 1.0, 1.0, vStyle.x * edge * gap);
 }`,
+};
+
+/** The ring round the globe and its ticks: ringPoint from project.ts, for the GPU. */
+export const BEZEL = {
+  vertex: `${SHEET}
+in vec2 aCorner;
+in vec4 aEnds;   // longitude and radius at each end
+in float aWidth; // pixels
+uniform vec2 uPixels;
+uniform float uScale;
+uniform float uFloor;
+uniform float uCurl; // the curvature again, but able to reach zero
+uniform vec2 uTurn; // cosine and sine
+out float vAcross;
+out float vHalf;
+vec2 ring(float d, float rho) {
+  float r = 1.0 + (rho - 1.0) * uCurl;
+  float bend = uCurl > 0.002 ? r * (1.0 - cos(uK * d)) / uK : uCurl * d * d * 0.5;
+  float flat_ = min(PI / 2.0 + uCentre.y + 0.03, uFloor / uScale) + rho - 1.035;
+  float x = r * sin(uK * d) / uK, y = mix(flat_, rho, uCurl) - bend;
+  return vec2(x * uTurn.x - y * uTurn.y, -(x * uTurn.y + y * uTurn.x)) * uScale;
+}
+void main() {
+  float mid = (aEnds.x + aEnds.z) * 0.5, turned = wrap(mid - uCentre.x);
+  vec2 a = ring(turned + aEnds.x - mid, aEnds.y), b = ring(turned + aEnds.z - mid, aEnds.w);
+  vec2 along = normalize(b - a);
+  vHalf = aWidth * 0.5 + 0.75;
+  vAcross = aCorner.y * vHalf;
+  vec2 at = mix(a, b, aCorner.x) + vec2(-along.y, along.x) * vAcross;
+  gl_Position = vec4(at / uPixels * 2.0 + uShift, 0.0, 1.0);
+}`,
+  fragment: `${FRAGMENT}
+in float vAcross;
+in float vHalf;
+uniform float uAlpha;
+out vec4 colour;
+void main() { colour = vec4(1.0, 1.0, 1.0, uAlpha * (1.0 - smoothstep(vHalf - 1.2, vHalf, abs(vAcross)))); }`,
 };
 
 /** Ships. Each leg is one point; the shader finds where along its track it is at this moment. */
