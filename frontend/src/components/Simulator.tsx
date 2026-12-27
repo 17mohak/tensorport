@@ -2,17 +2,22 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EngineOffline, linkFor, loadLive, loadRange, loadRun, loadStatics, parseLink, type Ask, type Live, type Range, type Run, type Target } from "@/lib/data";
-import { mean } from "@/lib/format";
+import { EngineOffline, linkFor, loadLive, loadNow, loadRange, loadRun, loadStatics, parseLink, type Ask, type Live, type Now, type Range, type Run, type Target } from "@/lib/data";
+import { date, mean } from "@/lib/format";
 import { Globe, type Frame } from "@/lib/globe";
+import { sums } from "@/lib/money";
 import { project } from "@/lib/project";
+import { ALL_TYPES } from "@/lib/ships";
 import type { Facts } from "@/lib/facts";
 import { Bezel, type BezelHandle } from "./Bezel";
 import { Controls } from "./Controls";
 import { Figures, type Move } from "./Figures";
 import { Hero, Proof } from "./Landing";
 import { ShipCard } from "./ShipCard";
+import { Legend } from "./Legend";
 import { Timeline } from "./Timeline";
+import { burnSums, Today } from "./Today";
+import { Workings } from "./Workings";
 
 type Stage = "landing" | "diving" | "live" | "leaving";
 /** How far into the dive the panels start building themselves round the map. */
@@ -25,6 +30,16 @@ const FIRST: Ask = { close: [1], days: 30, share: 100, speed: 0, seed: 7 };
 
 /** Chokepoints labelled at all times on a wide screen; the rest are named on hover. */
 const NAMED = new Set([1, 2, 4, 5, 6, 7, 8]);
+
+/** The prepared closures in words, such as "Suez Canal for 6 or 30 days". */
+function listReady({ ready, world }: Statics): string {
+  const days = new Map<string, string[]>();
+  for (const key of ready) {
+    const m = /^c(\d+)-d(\d+)-a100-v0-s7$/.exec(key);
+    if (m) days.set(m[1], [...(days.get(m[1]) ?? []), m[2]]);
+  }
+  return [...days].map(([g, d]) => `${world.chokepoints[Number(g) - 1].name} for ${d.join(" or ")} days`).join(", ");
+}
 
 export function Simulator({ facts }: { facts: Facts }) {
   const [stage, setStage] = useState<Stage>("landing");
@@ -40,6 +55,10 @@ export function Simulator({ facts }: { facts: Facts }) {
   const [run, setRun] = useState<Run | null>(null);
   const [range, setRange] = useState<{ key: string; range: Range } | null>(null);
   const [live, setLive] = useState<Live | null>(null);
+  const [now, setNow] = useState<Now | null>(null);
+  const [shown, setShown] = useState(ALL_TYPES);
+  const [coloured, setColoured] = useState(true);
+  const [working, setWorking] = useState(false);
   const [day, setDay] = useState(0);
   const [pace, setPace] = useState(0);
   const [flat, setFlat] = useState(false);
@@ -54,7 +73,7 @@ export function Simulator({ facts }: { facts: Facts }) {
   // keep the last frame's details where the drawing loop can reach them without a render
   const runNow = useRef<Run | null>(null);
   const shipNow = useRef<number | null>(null);
-  const shown = useRef(-1);
+  const drawn = useRef(-1);
 
   const moveTo = useCallback((next: Stage) => {
     stageNow.current = next;
@@ -78,8 +97,8 @@ export function Simulator({ facts }: { facts: Facts }) {
     for (const el of storms.current.values()) put(el, Number(el.dataset.lon), Number(el.dataset.lat));
     if (card.current?.dataset.lon) put(card.current, Number(card.current.dataset.lon), Number(card.current.dataset.lat));
     const step = Math.floor(time * 10); // the page follows ten times a day, the canvas on every frame
-    if (step !== shown.current) {
-      shown.current = step;
+    if (step !== drawn.current) {
+      drawn.current = step;
       setDay(time);
       if (runNow.current && time >= runNow.current.days - 0.01 && runNow.current.closed.length) setPace(0);
     }
@@ -115,7 +134,7 @@ export function Simulator({ facts }: { facts: Facts }) {
     } catch (e) {
       if (turn !== wanted.current) return;
       setTrouble(e instanceof EngineOffline
-        ? "That closure has to be simulated, and the engine is not answering. These are ready without it: Suez for 6 or 30 days, and Panama, Bab el-Mandeb, Malacca, Hormuz, Gibraltar or the Taiwan Strait for 30."
+        ? `That closure has to be simulated, and the engine is not answering. These are ready without it: ${listReady(data)}.`
         : `That did not work: ${e instanceof Error ? e.message : e}`);
       if (!runNow.current && next.kind !== "normal") { // a link that cannot be opened still gets ordinary traffic
         const calm = await loadRun({ kind: "normal" }, data.ready, data.lanes).catch(() => null);
@@ -145,7 +164,17 @@ export function Simulator({ facts }: { facts: Facts }) {
       setStatics(data);
       const link = parseLink(location.search);
       open(link.target, data, link.day, direct ? link.flat : null);
+      const opened = wanted.current;
       loadLive().then((l) => !gone && setLive(l));
+      loadNow().then(({ now: n, newer }) => {
+        if (gone) return;
+        setNow(n);
+        // newer counts than the files this page came with: draw today's traffic again, unless the reader has moved on
+        if (newer && link.target.kind !== "replay" && wanted.current === opened && globe.current)
+          open(link.target, data, runNow.current ? globe.current.time : link.day, globe.current.flat);
+        if (link.data && n && link.data !== n.to && link.target.kind === "ask")
+          setTrouble(`This link was made with counts up to ${date(link.data)}. The figures now use counts up to ${date(n.to)}, so they may differ.`);
+      });
     }).catch((e) => {
       if (gone) return;
       setBusy(false);
@@ -162,6 +191,13 @@ export function Simulator({ facts }: { facts: Facts }) {
   useEffect(() => {
     if (globe.current) globe.current.pace = pace;
   }, [pace, run]);
+
+  useEffect(() => {
+    if (!globe.current) return;
+    globe.current.shown = shown;
+    globe.current.coloured = coloured;
+    globe.current.redraw();
+  }, [shown, coloured, statics]);
 
   // new marks appear after a render, so place them once more
   useEffect(() => globe.current?.redraw(), [statics, live, leg, flat, stage]);
@@ -236,7 +272,7 @@ export function Simulator({ facts }: { facts: Facts }) {
     const press = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest("input, select, textarea")) return;
       const g = globe.current, r = runNow.current;
-      if (!g || !r || stageNow.current !== "live") return;
+      if (!g || !r || stageNow.current !== "live" || document.querySelector("dialog[open]")) return;
       const onButton = (e.target as HTMLElement).closest("button, a");
       if (e.key === " " && !onButton) togglePlay();
       else if (e.key === "ArrowRight") seek(Math.min(r.days - 0.01, g.time + 1));
@@ -293,7 +329,7 @@ export function Simulator({ facts }: { facts: Facts }) {
   }, []);
 
   const share = async () => {
-    const url = location.origin + location.pathname + linkFor(target, globe.current?.time ?? 0, flat);
+    const url = location.origin + location.pathname + linkFor(target, globe.current?.time ?? 0, flat, run?.fittedTo);
     history.replaceState(null, "", url);
     await navigator.clipboard?.writeText(url).then(() => {
       setCopied(true);
@@ -312,7 +348,7 @@ export function Simulator({ facts }: { facts: Facts }) {
       after: mean(run.model[i], a, b),
       seen: replay ? mean(run.observed![i], a, b) : null,
     })).filter((m) => !run.closed.includes(m.gate) && m.before > 2)
-      .sort((x, y) => Math.abs(y.after - y.before) - Math.abs(x.after - x.before)).slice(0, 5);
+      .sort((x, y) => Math.abs(y.after - y.before) - Math.abs(x.after - x.before)).slice(0, 4);
   }, [run, statics]);
 
   const watch = watched && run && watched.key === run.key ? watched.gate
@@ -351,7 +387,7 @@ export function Simulator({ facts }: { facts: Facts }) {
           const closed = run?.closed.includes(c.id) ?? false;
           return (
             <button key={c.id} type="button" data-lon={c.lon} data-lat={c.lat} aria-pressed={closed}
-              className={`mark${closed ? " closed" : ""}${NAMED.has(c.id) || closed ? " named" : ""}${hover === c.id ? " hot" : ""}`}
+              className={`mark${closed ? " closed" : live?.inForce?.some((f) => f.gate === c.id) ? " strained" : ""}${NAMED.has(c.id) || closed ? " named" : ""}${hover === c.id ? " hot" : ""}`}
               aria-label={closed ? `Reopen ${c.name}` : `Close ${c.name}`}
               ref={(el) => { if (el) marks.current.set(c.id, el); else marks.current.delete(c.id); }}
               onPointerEnter={(e) => e.pointerType === "mouse" && setHover(c.id)} onPointerLeave={() => setHover(null)}
@@ -368,7 +404,7 @@ export function Simulator({ facts }: { facts: Facts }) {
           </a>
         ))}
         {run && leg?.key === run.key && statics && (
-          <ShipCard run={run} ship={leg.ship} day={day} world={statics.world} box={card} close={() => setLeg(null)} />
+          <ShipCard run={run} ship={leg.ship} day={day} world={statics.world} coloured={coloured} box={card} close={() => setLeg(null)} />
         )}
       </div>
 
@@ -377,11 +413,21 @@ export function Simulator({ facts }: { facts: Facts }) {
       <div className="panels" inert={!inLive}>
       <Controls world={statics?.world ?? null} live={live} target={target} run={run} busy={busy} trouble={trouble} hover={hover}
         onToggle={toggle} onTarget={go} first={FIRST} />
-      <Figures run={run} range={shownRange} moves={moves} watch={watch} onWatch={(gate) => run && setWatched({ key: run.key, gate })} />
+      {run?.closed.length
+        ? <Figures run={run} range={shownRange} moves={moves} watch={watch} onWatch={(gate) => setWatched({ key: run.key, gate })} onWorkings={() => setWorking(true)} />
+        : <Today now={now} live={live} world={statics?.world ?? null} onWorkings={() => setWorking(true)} />}
+      <Legend shown={shown} coloured={coloured} marks={run?.oneMarkIs ?? null} onShown={setShown} onColoured={setColoured} />
       <Timeline run={run} day={day} pace={pace} name={cps?.[watch - 1]?.name ?? ""} gate={watch}
         onSeek={seek} onPace={setPace} onPlay={togglePlay} />
       </div>
     </main>
+    {working && run && (run.closed.length ? (
+      <Workings title={run.observed ? "The money in this replay, at today’s prices" : "The money in this closure"} {...sums(run.cost, shownRange)}
+        from="Worked out by the simulation: ships with the closure, less the same ships without it." close={() => setWorking(false)} />
+    ) : now && (
+      <Workings title="What keeping out of the Red Sea costs each day" {...burnSums(now)}
+        from="Worked out by the model for one average day. The range comes from two real counts: what the Cape gained and what Bab el-Mandeb lost since 2023." close={() => setWorking(false)} />
+    ))}
     {stage === "landing" && <Proof facts={facts} onEnter={enter} />}
     </>
   );

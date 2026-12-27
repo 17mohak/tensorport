@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * The instrument panel. Black, white and greys; the red switch is the only colour. B612 throughout.
+ * The instrument panel. Black, white and greys; colour belongs to the ships, and red to the switch alone. B612 throughout.
  * Nothing is drawn that does not read something: every dial, drum and tick shows a real value.
  */
 :root {
@@ -38,6 +38,7 @@ h1, h2, h3 { font: inherit; }
 [data-stage="landing"] .stage canvas { touch-action: pan-y; }
 
 .top { position: absolute; z-index: 5; inset: 0 0 auto; padding: 22px 40px; display: flex; align-items: center; gap: 30px; font-size: 15px; pointer-events: none; }
+[data-stage="live"] .top { background: linear-gradient(#000 70%, #0000); } /* the map can be dragged up behind it */
 .top > * { pointer-events: auto; }
 .top .name { font-size: 18px; font-weight: 700; text-decoration: none; margin-right: 12px; }
 .top nav { display: flex; gap: 26px; align-items: center; }
@@ -129,14 +130,15 @@ html[data-direct] .landing, html[data-direct] .proof { display: none; }
 .panels > * { transition: clip-path 760ms cubic-bezier(0.22, 0.8, 0.2, 1), visibility 0s; clip-path: inset(0); }
 .panels > .controls { transition-delay: 120ms; }
 .panels > .figures { transition-delay: 300ms; }
+.panels > .ships { transition-delay: 460ms; }
 .app:not([data-stage="live"]) .panels > * { visibility: hidden; transition: clip-path 260ms, visibility 0s 260ms; transition-delay: 0ms; }
 .app:not([data-stage="live"]) .controls { clip-path: inset(0 100% 0 0); }
 .app:not([data-stage="live"]) .figures { clip-path: inset(0 0 0 100%); }
-.app:not([data-stage="live"]) .timeline { clip-path: inset(100% 0 0 0); }
+.app:not([data-stage="live"]) .timeline, .app:not([data-stage="live"]) .ships { clip-path: inset(100% 0 0 0); }
 .mark { animation: arrive 400ms 500ms backwards; }
 @keyframes arrive { from { opacity: 0; } }
 
-.panel { position: absolute; z-index: 2; top: 0; bottom: 0; padding-block: 104px 176px; overflow-y: auto; scrollbar-width: none; display: grid; align-content: start; }
+.panel { position: absolute; z-index: 2; top: 0; bottom: 0; padding-block: 104px 180px; overflow-y: auto; scrollbar-width: none; display: grid; align-content: start; }
 .panel h2 { font-weight: 700; font-size: 15px; }
 .note { color: var(--mid); text-wrap: pretty; }
 /* solid columns, fading at the inner edge, so text never sits on the map */
@@ -173,7 +175,55 @@ legend { color: var(--mid); padding: 0; margin-bottom: 5px; }
 dd, td { font-family: var(--face), sans-serif; font-variant-numeric: tabular-nums; }
 
 .figures { font-size: 12.5px; right: 0; width: 302px; padding-inline: 28px var(--edge); background: linear-gradient(270deg, #000 calc(100% - 28px), #0000); gap: 16px; }
-.figures .grid { display: grid; gap: 14px; }
+.figures .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; border-top: 1px solid var(--rule); padding-top: 9px; }
+.money { display: grid; gap: 9px; }
+.money .figure p > span:first-child { margin-right: 5px; font-weight: 700; }
+.figure.small p { display: block; font-size: 13px; line-height: 1.2; }
+.figure.small b { font-size: 19px; letter-spacing: -0.02em; }
+.figure.small .label { margin-top: 0; font-size: 12px; color: var(--mid); }
+.work { justify-self: start; text-decoration: underline; text-decoration-color: #777; text-underline-offset: 3px; }
+.work:hover { text-decoration-color: #fff; }
+
+/* today: what is already disrupted */
+.force { display: grid; gap: 7px; }
+.force li { border-left: 5px solid; border-image: repeating-linear-gradient(135deg, #fff 0 2px, #000 2px 4px) 5; padding-left: 10px; }
+.force span { display: block; color: var(--mid); }
+.meter p:first-of-type { display: flex; align-items: center; gap: 9px; font-size: 32px; margin: 7px 0 6px; }
+.meter small { font-size: 15px; }
+.today dl div { display: flex; justify-content: space-between; padding: 4px 0; border-top: 1px solid var(--rule); }
+.today dl .range { border: 0; padding-top: 0; color: var(--dim); font-size: 12px; }
+.today dt { color: var(--mid); }
+
+/* the ship types, under the map */
+.ships { position: absolute; z-index: 2; left: 278px; right: 302px; bottom: 178px; height: 48px; background: #000; display: flex; justify-content: center; align-items: center; gap: 16px; font-size: 12.5px; white-space: nowrap; }
+.types { display: flex; gap: 13px; }
+.types button { display: flex; align-items: center; gap: 5px; }
+.types button[aria-pressed="false"] { color: var(--dim); text-decoration: line-through; }
+.types button[aria-pressed="false"] .glyph { opacity: 0.35; }
+.glyph { width: 16px; height: 16px; flex: none; }
+.ships .steps { width: 116px; }
+.ships .one { color: var(--dim); }
+@media (min-width: 900px) and (max-width: 1420px) { .ships { gap: 12px; font-size: 12px; } .types { gap: 10px; } .ships .one { display: none; } }
+@media (min-width: 900px) and (max-width: 1180px) { .types button { font-size: 0; gap: 0; } }
+
+/* the workings */
+.workings { margin: auto; width: min(780px, calc(100vw - 24px)); max-height: calc(100dvh - 40px); padding: 0; background: #000; color: #fff; border: 1px solid #fff; border-radius: 3px; overflow-y: auto; }
+.workings::backdrop { background: #000b; }
+.workings > div { padding: 26px 30px 28px; display: grid; gap: 22px; font-size: 14px; }
+.workings h2 { font-size: 21px; font-weight: 700; letter-spacing: -0.02em; padding-right: 40px; }
+.workings caption { font-size: 16px; font-weight: 700; padding-bottom: 6px; }
+.workings tr { border-top: 1px solid var(--rule); }
+.workings td { vertical-align: top; padding: 8px 0; }
+.workings .sign { width: 22px; font-size: 16px; color: var(--mid); }
+.workings .n { width: 200px; padding-right: 20px; }
+.workings .n b { display: block; font-size: 16px; }
+.workings .n span { color: #a6a6a6; font-size: 12.5px; }
+.workings .why { color: #cfcfcf; }
+.workings cite { display: block; font-style: normal; color: #a6a6a6; font-size: 12.5px; }
+.workings .total { border-top: 2px solid #fff; }
+.workings .total b { font-size: 21px; }
+.workings p { color: #cfcfcf; }
+.shut-it { position: absolute; right: 8px; top: 8px; width: 44px; height: 44px; text-align: center; font-size: 22px; }
 .figure p { font-size: 34px; line-height: 1; display: flex; align-items: center; }
 .figure p small { font-size: 15px; margin-left: 9px; }
 .figure .label { display: block; margin-top: 5px; }
@@ -199,6 +249,7 @@ caption { text-align: left; font-weight: 500; padding-bottom: 4px; }
 .mark.named { z-index: 1; }
 .mark.hot { z-index: 2; }
 .mark.hot i { transform: scale(1.35); background: #fff; }
+.mark.strained i { background: repeating-linear-gradient(135deg, #fff 0 1.5px, #000 1.5px 4px); }
 .mark.closed i { left: -9px; top: -9px; width: 19px; height: 19px; background: repeating-linear-gradient(135deg, #fff 0 1.5px, #000 1.5px 4.5px); }
 .mark.closed span { left: 16px; font-weight: 600; }
 .storm i { border-radius: 50%; border-style: dashed; width: 17px; height: 17px; left: -8px; top: -8px; background: none; }
@@ -207,7 +258,7 @@ caption { text-align: left; font-weight: 500; padding-bottom: 4px; }
 .ship::before { content: ""; position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border: 1px solid #fff; border-radius: 50%; }
 .ship > div { position: absolute; left: 16px; top: 16px; width: 230px; padding: 10px 12px; background: #000; border: 1px solid #fff; }
 .ship button { position: absolute; right: 0; top: 0; width: 32px; height: 32px; text-align: center; font-size: 16px; }
-.ship h3 { font-weight: 500; }
+.ship h3 { font-weight: 700; display: flex; align-items: center; gap: 6px; padding-right: 28px; }
 .ship .dim { color: var(--dim); }
 
 .timeline { position: absolute; z-index: 3; inset: auto 0 0; padding: 14px var(--edge) 10px; background: linear-gradient(#0000, #000 14px); display: grid; gap: 8px; }
@@ -246,20 +297,17 @@ caption { text-align: left; font-weight: 500; padding-bottom: 4px; }
 /* Short laptop screens: smaller figures so nothing meets the timeline. */
 @media (min-width: 900px) and (max-height: 1000px) {
   .panel { padding-top: 84px; }
-  .figures { gap: 8px; }
-  .figures .grid { gap: 6px; }
-  .figure p { font-size: 23px; }
+  .figures { gap: 9px; }
+  .figure p { font-size: 24px; }
   .figure .label { margin-top: 1px; }
   .fates { padding-top: 9px; }
   .figures tbody button { padding: 1px 0; }
   .controls, .knobs { gap: 11px; }
 }
 @media (min-width: 900px) and (max-height: 780px) {
-  .panel { padding-bottom: 144px; }
-  .figures .grid { grid-template-columns: 1fr 1fr; }
-  .figure p { font-size: 18px; }
-  .figure p small { font-size: 10.5px; margin-left: 4px; }
-  .figure .label { font-size: 11.5px; }
+  .panel { padding-bottom: 148px; }
+  .ships { bottom: 146px; height: 44px; }
+  .figure p { font-size: 19px; }
   .chart { height: 56px; }
 }
 
@@ -300,8 +348,14 @@ caption { text-align: left; font-weight: 500; padding-bottom: 4px; }
   .proof .works { grid-template-columns: 1fr; gap: 24px; }
   .proof .end { flex-wrap: wrap; }
   .panel { position: static; width: auto; padding: 18px var(--edge); border-top: 1px solid var(--rule); background: none; overflow: visible; }
-  .figures .grid { grid-template-columns: 1fr 1fr; }
-  .figure p { font-size: 25px; }
+  .ships { position: static; order: 0; flex-wrap: wrap; justify-content: flex-start; gap: 12px 18px; padding: 14px var(--edge); font-size: 13px; }
+  .types { flex-wrap: wrap; gap: 4px 16px; }
+  .types button { min-height: 36px; }
+  .ships { height: auto; }
+  .today { order: 1; }
+  .workings > div { padding: 20px 16px; }
+  .workings .n { width: 128px; padding-right: 12px; }
+  .figure p { font-size: 28px; }
   .figure p small { font-size: 12px; margin-left: 6px; }
   .mark:not(.closed) span { opacity: 0; }
   .steps span { padding: 11px 0; }

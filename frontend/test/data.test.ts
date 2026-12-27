@@ -11,8 +11,9 @@ const lanes = readLanes(file("lanes.bin"));
 const ask: Ask = { close: [4, 1], days: 30, share: 75, speed: 10, seed: 3 };
 
 test("a shared link brings back the same scenario", () => {
-  const back = parseLink(linkFor({ kind: "ask", ask }, 12.7, true));
-  assert.deepEqual(back, { target: { kind: "ask", ask }, day: 12, flat: true });
+  const back = parseLink(linkFor({ kind: "ask", ask }, 12.7, true, "2026-12-20"));
+  assert.deepEqual(back, { target: { kind: "ask", ask }, day: 12, flat: true, data: "2026-12-20" });
+  assert.equal(parseLink("?close=1&data=yesterday").data, null);
   assert.deepEqual(parseLink(linkFor({ kind: "replay", id: "hormuz" }, 0, false)).target, { kind: "replay", id: "hormuz" });
 });
 

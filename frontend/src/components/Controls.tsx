@@ -24,7 +24,7 @@ export function Controls({ world, live, target, run, busy, trouble, hover, first
             <Replay id={target.id} run={run} />
           ) : (
             <>
-              {!ask && <p className="note">Click one on the globe, or pick from the list. Ships take whichever is sooner, a detour or the wait.</p>}
+              {!ask && <p className="note">Close one to see what it would cost on top of today. Click it on the map, or pick from the list.</p>}
               {ask && (
                 <ul className="chips">
                   {ask.close.map((g) => (
@@ -80,7 +80,7 @@ export function Controls({ world, live, target, run, busy, trouble, hover, first
                 {id === "red-sea" ? "Replay the Red Sea, 2023–24" : "Replay Hormuz, 2026"}
               </button>
             ))}
-            {target.kind !== "normal" && <button type="button" onClick={() => onTarget({ kind: "normal" })}>Back to normal traffic</button>}
+            {target.kind !== "normal" && <button type="button" onClick={() => onTarget({ kind: "normal" })}>Back to today</button>}
           </div>
         </>
       )}

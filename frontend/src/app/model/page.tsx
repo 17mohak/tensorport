@@ -64,8 +64,12 @@ export default function ModelPage() {
         <li>The ranges cover uncertain settings, not a wrong model. For the Cape in 2024 the range was {n(cape.low)} to {n(cape.high)}, and the truth was {n(cape.after)}.</li>
         <li>Voyages that pass none of the 28 chokepoints are not modelled.</li>
         <li>Ships know when a closure you set will end. In the replays they do not.</li>
-        <li>Ship sizes, weather, port congestion and prices are left out. One typical size stands for each ship type.</li>
-        <li>Closures start from the traffic of January to October 2023, before the Red Sea attacks.</li>
+        <li>Ship sizes, weather and port congestion are left out. One typical size stands for each ship type.</li>
+        <li>
+          The live map is fitted to the last four weeks counted, not to 2023. Ships that already keep out of the Red Sea stay out when something
+          else closes. The tests above were run without that rule, so they do not vouch for it.
+        </li>
+        <li>Money is an estimate built on outside figures. Each one, with its date and source, is under “Show the workings” on the map.</li>
       </ul>
     </main>
   );

@@ -34,6 +34,9 @@ export function mean(v: number[], from: number, to: number): number {
   return w.length ? w.reduce((a, b) => a + b, 0) / w.length : 0;
 }
 
-export const TYPE_NAMES: Record<string, string> = {
-  container: "Container ship", dry_bulk: "Bulk carrier", general_cargo: "General cargo ship", roro: "Car carrier", tanker: "Tanker",
-};
+/** Dollars in words: $840 million, $1.24 billion. */
+export function dollars(v: number): string {
+  if (v >= 999.5e6) return `$${trim(v / 1e9)} billion`;
+  if (v >= 999.5e3) return `$${trim(v / 1e6)} million`;
+  return `$${(v >= 1e4 ? Math.round(v / 1e3) * 1e3 : Math.round(v / 10) * 10).toLocaleString("en-GB")}`;
+}

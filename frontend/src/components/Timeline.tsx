@@ -33,8 +33,8 @@ export function Timeline({ run, day, pace, name, gate, onSeek, onPace, onPlay }:
         </div>
         <p className="legend">
           <b>{name}</b>
-          <span><i className="line" />model {model.length ? Math.round(model[now]) : ""}</span>
-          <span><i className="dashed" />normal {normal.length ? Math.round(normal[now]) : ""}</span>
+          {!!run?.closed.length && <span><i className="line" />model {Math.round(model[now])}</span>}
+          <span><i className="dashed" />{seen ? "normal" : run?.closed.length ? "as now" : "simulated"} {normal.length ? Math.round(normal[now]) : ""}</span>
           {real && <span><i className="dotted" />real {Math.round(real[now])}</span>}
           {most > 0 && <span><i className="bar" />{waiting[now].toLocaleString("en-GB")} in the queue</span>}
         </p>
@@ -54,7 +54,7 @@ export function Timeline({ run, day, pace, name, gate, onSeek, onPace, onPlay }:
           aria-label="Day" aria-valuetext={when} onChange={(e) => onSeek(Number(e.target.value))} />
       </div>
       <footer>
-        <span>Ships are simulated{run ? `, one mark is ${run.oneMarkIs}` : ""}. Not for navigation.</span>
+        <span>Ships are simulated. Not for navigation.</span>
         <span>Counts: <a href="https://portwatch.imf.org">IMF PortWatch</a>. Lanes: <a href="https://github.com/eurostat/searoute">Eurostat SeaRoute</a>. Coast: <a href="https://www.naturalearthdata.com">Natural Earth</a>. Storms: <a href="https://www.gdacs.org">GDACS</a>. Waves: <a href="https://open-meteo.com">Open-Meteo</a></span>
         <span className="keys">Space plays, ← → step a day, M unrolls</span>
       </footer>
