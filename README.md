@@ -73,6 +73,8 @@ Refresh the data with `python tools/fetch_data.py raw`, `pdftotext raw/pub151.pd
 
 Lift the red cover on the landing page, turn the key and hold the button. It is a game: the weapons are made up, and a hit closes the water within 300 nautical miles for 30 days. What ships do about it is worked out in the browser by a second, smaller engine (`frontend/src/lib/chaos/fleet.ts`) that follows the same rules as the Java one. For six 30-day closures its extra miles, fuel and number of ships turned are within 25% of the Java engine's, which a test checks. It follows one ship in nine and leaves out ordinary canal queues.
 
+Tankers that sink spill oil (`frontend/src/lib/chaos/oil.ts`). It drifts on average currents measured by NOAA's drifting buoys, blackens the coasts it reaches, and shuts the lanes it lies thick on. Crews you send from the nearest port ring it with a boom and skim it off. The currents are real yearly averages; how much each ship spills, how fast oil fades and how quickly a crew works are rules of the game. No buoy has covered the Red Sea, the Persian Gulf, the Malacca Strait or the English Channel, so oil only spreads there. `tools/build_earth.py` and `tools/build_currents.py` rebuild the maps.
+
 ## Limits
 
 - Ships on screen are simulated. There is no free worldwide feed of live ship positions, and this does not pretend to be one.
