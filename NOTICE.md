@@ -6,10 +6,11 @@
 | Shipping lanes (`backend/src/main/resources/data/network.json`, `frontend/public/data/lanes.bin`) | [Eurostat SeaRoute](https://github.com/eurostat/searoute), from the Oak Ridge National Laboratory Global Shipping Lane Network (2000) | The repository is EUPL-1.2. Whether that covers the network files is [an open question](https://github.com/eurostat/searoute/issues/83). Changed here: Arctic passages removed, chokepoint gates added |
 | Port-to-port distances used as a test (`backend/src/test/resources/pub151.csv`) | NGA Pub. 151, *Distances Between Ports*, 11th edition, 2001 | US government work; the book states no copyright is claimed |
 | Ship speed and fuel | [Fourth IMO GHG Study 2020](https://www.imo.org/en/ourwork/environment/pages/fourth-imo-greenhouse-gas-study-2020.aspx), Table 35 | Figures cited |
+| Chaos mode: heights and depths (`frontend/public/chaos/shape.webp`) | [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/), by Mapzen from SRTM, GMTED, ETOPO1 and others | Open data; [credit the sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) |
 | Fuel price | [bunkerfuelprices.com](https://bunkerfuelprices.com/), indicative prices read on 27 December 2026 | Figures cited |
 | Worth of a day in transit | Hummels and Schaur, [Time as a Trade Barrier](https://econpapers.repec.org/RePEc:aea:aecrev:v:103:y:2013:i:7:p:2935-59), American Economic Review, 2013 | Figure cited |
 | Value of the goods in a container | [Port Economics, Management and Policy](https://porteconomicsmanagement.org/pemp/contents/part1/maritime-shipping-and-international-trade/value-containerized-trade/), from UNCTAD, 2020 | Figure cited |
-| Coastline | [Natural Earth](https://www.naturalearthdata.com), 1:50m | Public domain |
+| Coastline, also in the chaos mode map | [Natural Earth](https://www.naturalearthdata.com), 1:50m | Public domain |
 | Waves | [Open-Meteo](https://open-meteo.com) | CC BY 4.0; the free service is for non-commercial use |
 | B612 typeface (`frontend/src/fonts`) | [Polarsys B612](https://github.com/polarsys/b612), drawn for Airbus cockpit displays | SIL Open Font License 1.1 |
 | Tropical cyclones | [GDACS](https://www.gdacs.org) | Indicative only, credit GDACS |
