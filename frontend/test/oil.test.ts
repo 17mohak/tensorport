@@ -47,7 +47,7 @@ test("oil blackens the coast, shuts lanes, and lets them open again", () => {
   run(2);
   const early = oil.shut;
   assert.ok(early > 0, "lanes off Finisterre shut");
-  assert.ok(fleet.closures.some((c) => c.oil) && fleet.bill.turned > 0);
+  assert.ok(fleet.closures.some((c) => c.loose) && fleet.bill.turned > 0);
   run(12);
   assert.ok(oil.shore > 50, `${oil.shore} miles of coast`);
   run(70);
@@ -63,7 +63,7 @@ test("no ship sails into an oiled lane, and the books stay straight", () => {
   const on = (v: (typeof fleet.at)[number]) => { const m = fleet.mile(v); let i = 0; while (i < v.track.lane.length - 1 && v.track.nm[i + 1] <= m) i++; return v.track.nm[i] < m - 1e-6 ? v.track.lane[i] : -1; };
   let was = new Map(fleet.at.map((v) => [v, on(v)]));
   for (let i = 0; i < 160; i++) {
-    const shut = new Set(fleet.closures.find((c) => c.oil)?.lanes);
+    const shut = new Set(fleet.closures.find((c) => c.loose)?.lanes);
     fleet.step(0.125, Infinity);
     for (const v of fleet.at) {
       const lane = on(v), before = was.get(v);

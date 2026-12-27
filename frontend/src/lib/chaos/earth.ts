@@ -1,18 +1,20 @@
 import { rgb, SHIPS } from "../ships";
 import { type Closure, EARTH_NM, type Fleet, placeOn, type V3 } from "./fleet";
+import { type Force, Forces } from "./forces";
 import { Oil, OIL, readSea } from "./oil";
+import { type Blast, BLASTS, type Tool } from "./weapons";
 import { FINISH, FIRE, GROW, LANES, POINTS, QUAD, SHRINK } from "./shaders";
 
 type Program = { id: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
 type Target = { buffer: WebGLFramebuffer; texture: WebGLTexture; w: number; h: number };
-type Hit = { at: V3; t: number; seed: number; sparks: Float32Array; closure: Closure; opened: number };
-type Missile = { from: V3; to: V3; t0: number; hit: boolean };
+type Hit = { at: V3; t: number; seed: number; sparks: Float32Array; closure: Closure | null; opened: number; size: number; slow: boolean };
+/** On its way: over the horizon, or out of the sky. */
+type Shell = { kind: Blast; from: V3; to: V3; t0: number; flight: number; sky: boolean; hit: boolean };
+type Sunk = { kind: Blast; at: V3; closure: Closure; sunk: number; tankers: number };
 
-/** What one hit does to shipping. Rules of the game, not facts. */
-export const RULES = { radiusNm: 300, days: 30 };
 const BLOOM = 0.07, FIRST = 0.8, GRAIN = 0.015, SMOKE = [0.1, 0.1, 0.1], SHARP = 1.25;
 const SHAPE = "/chaos/shape.webp", SEA = "/chaos/sea.bin";
-const MAX_HITS = 16, FLIGHT = 1.25, FOCAL = 2.9, TRAIL = 80, FAR = 3.6;
+const MAX_HITS = 28, MAX_AREAS = 14, FLIGHT = 1.25, FOCAL = 2.9, TRAIL = 80, FAR = 3.6;
 /** Milliseconds of each frame ships may spend working out new routes. */
 const THINKING = 4;
 /** Seconds the first fire burns on the landing page's globe before the camera moves, and how long the move takes. */
@@ -46,7 +48,11 @@ export class Chaos {
   /** Ready once loaded. */
   oil!: Oil;
   /** What a click does. */
-  tool: "fire" | "clean" = "fire";
+  tool: Tool = "nuke";
+  forces!: Forces;
+  private wave: WebGLTexture | null = null;
+  private waved: object | null = null; // the wave last handed to the graphics card
+  private beam: { at: V3; last: V3; left: number; marks: number } | null = null;
   private noise: WebGLTexture;
   private pointBuffer: WebGLBuffer;
   private pointVao: WebGLVertexArrayObject;
@@ -54,7 +60,7 @@ export class Chaos {
   private buffers: WebGLBuffer[] = [];
   private targets: Target[] = [];
   private hits: Hit[] = [];
-  private missiles: Missile[] = [];
+  private shells: Shell[] = [];
   private dots: number[] = [];
   private painted = 0;
   private yaw = -8;
@@ -66,13 +72,16 @@ export class Chaos {
   private dist = FAR;
   private near = FAR;
   private shift = [0, 0];
+  private readonly rest = [0, 0.045]; // a little above the middle, clear of the arsenal
   /** The move from the landing page: where it began, and when. */
   private intro: { t0: number; dist: number; shift: number[] } | null = null;
   private spark: { at: V3; t0: number } | null = null;
   /** Days that pass in a second. */
   pace = 0.5;
   /** Told whenever something lands. */
-  onHit: (c: Closure, sunk: number, tankers: number) => void = () => {};
+  onHit: (s: Sunk) => void = () => {};
+  /** Told when something is put in the world, or cannot be. */
+  onForce: (kind: Force["kind"] | "tsunami", at: V3, sent: ReturnType<Forces["add"]>) => void = () => {};
   onCrew: (sent: ReturnType<Oil["send"]>) => void = () => {};
   private time = 0;
   private last = 0;
@@ -123,6 +132,8 @@ export class Chaos {
     const water = await readSea(await sea.arrayBuffer());
     if (this.gone) return m.close();
     this.oil = new Oil(water, this.fleet);
+    this.forces = new Forces(this.fleet, this.oil);
+    this.forces.onBlast = (at, kind) => this.blast(at, kind);
     if (m.width > (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)) throw new Error("This graphics card cannot hold the map of the Earth.");
     this.map = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.map);
@@ -140,6 +151,11 @@ export class Chaos {
       for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.LINEAR);
       return t;
     });
+    this.wave = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.wave);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R16F, 720, 360);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.LINEAR);
     this.asleep = false;
     this.paint(); // so the shaders are ready before the lights go out
     this.asleep = true;
@@ -149,6 +165,7 @@ export class Chaos {
   /** Starts. Given where another globe stands, it takes that place, catches fire, and moves to the middle. */
   start(from: Stand | null) {
     this.asleep = false;
+    this.shift = [...this.rest];
     if (!from) return;
     const half = this.canvas.getBoundingClientRect().height / 2;
     this.yaw = from.lon;
@@ -200,7 +217,7 @@ export class Chaos {
     const { gl } = this;
     this.gone = true;
     cancelAnimationFrame(this.frame);
-    [this.map, this.film, this.shore, ...this.targets.map((t) => t.texture), this.noise].forEach((t) => gl.deleteTexture(t));
+    [this.map, this.film, this.shore, this.wave, ...this.targets.map((t) => t.texture), this.noise].forEach((t) => gl.deleteTexture(t));
     this.targets.forEach((t) => gl.deleteFramebuffer(t.buffer));
     [this.scene, this.points, this.lanes, this.shrink, this.grow, this.finish].forEach((x) => gl.deleteProgram(x.id));
     [this.pointBuffer, ...this.buffers].forEach((b) => gl.deleteBuffer(b));
@@ -211,9 +228,11 @@ export class Chaos {
   /** Puts out every fire and opens all water. */
   reset() {
     this.hits = [];
-    this.missiles = [];
+    this.shells = [];
+    this.beam = null;
     this.fleet.heal();
     this.oil.clear();
+    this.forces.clear();
   }
 
   resize() {
@@ -264,23 +283,93 @@ export class Chaos {
     this.onCrew(at ? this.oil.send(at) : "no oil");
   }
 
-  /** Fires at a place on the canvas, or sends a crew there, given in CSS pixels. Says whether there was anything there. */
-  click(x: number, y: number): boolean {
+  /** The place on Earth under a point of the canvas, given in CSS pixels. */
+  private under(x: number, y: number): V3 | null {
     const box = this.canvas.getBoundingClientRect(), h = box.height / 2;
     const d = norm([(x - box.width / 2) / h - this.shift[0], -(y - h) / h - this.shift[1], -this.focal]), b = this.dist * d[2], q = b * b - (this.dist * this.dist - 1);
-    if (q < 0) return false;
+    if (q < 0) return null;
     const t = -b - Math.sqrt(q);
-    const at = this.earth([d[0] * t, d[1] * t, this.dist + d[2] * t]);
-    if (this.tool === "fire") this.fire(at);
-    else this.onCrew(this.oil.send(norm(at)));
-    return true;
+    return norm(this.earth([d[0] * t, d[1] * t, this.dist + d[2] * t]));
   }
 
-  fire(to: V3) {
-    const side = this.missiles.length % 2 ? 1 : -1;
-    // in from the edge of the view, over the horizon
-    const start = this.earth(norm([side * (0.9 + Math.random() * 0.3), -0.75 + Math.random() * 0.9, 0.35]));
-    this.missiles.push({ from: start, to: norm(to), t0: this.time, hit: false });
+  /** Uses whatever is chosen at a point of the canvas. */
+  click(x: number, y: number) {
+    const at = this.under(x, y);
+    if (at) this.use(this.tool, at);
+  }
+
+  use(tool: Tool, at: V3) {
+    switch (tool) {
+      case "clean": return this.onCrew(this.oil.send(at));
+      case "missile": case "nuke": return this.fire(tool, at);
+      case "cluster":
+        this.fire("warhead", at);
+        for (let i = 0; i < 6; i++) this.fire("warhead", this.beside(at, 330, (i * Math.PI) / 3), 0.12 + 0.11 * i);
+        return;
+      case "asteroid": return this.fire("asteroid", at, 0, 2.6);
+      case "meteors":
+        for (let i = 0; i < 10; i++) this.fire("meteor", this.beside(at, 1300 * Math.sqrt(Math.random()), Math.random() * 2 * Math.PI), Math.random() * 3.2, 1.1);
+        return;
+      case "laser": return; // held, not clicked
+      case "tsunami":
+        if (this.forces.isWater(at)) {
+          this.forces.quake(at);
+          this.onForce(tool, at, { days: 0 });
+        } else this.onForce(tool, at, "needs water");
+        return;
+      case "volcano": this.blast(at, "eruption");
+      // falls through: the eruption is a blast, and then ash
+      default: this.onForce(tool, at, this.forces.add(tool, at));
+    }
+  }
+
+  /** A place to one side of a course, in nautical miles, right being above 0. */
+  private abeam(at: V3, ahead: V3, nm: number): V3 {
+    const x = [ahead[1] * at[2] - ahead[2] * at[1], ahead[2] * at[0] - ahead[0] * at[2], ahead[0] * at[1] - ahead[1] * at[0]], l = Math.hypot(...x) || 1;
+    return norm([0, 1, 2].map((i) => at[i] + ((x[i] / l) * nm) / EARTH_NM) as V3);
+  }
+
+  /** A place some way off, in some direction. */
+  private beside(at: V3, nm: number, turn: number): V3 {
+    const a = nm / EARTH_NM, x = norm([at[2], 0, -at[0]]), y: V3 = [at[1] * x[2] - at[2] * x[1], at[2] * x[0] - at[0] * x[2], at[0] * x[1] - at[1] * x[0]];
+    return norm([0, 1, 2].map((i) => at[i] * Math.cos(a) + (x[i] * Math.cos(turn) + y[i] * Math.sin(turn)) * Math.sin(a)) as V3);
+  }
+
+  private fire(kind: Blast, to: V3, wait = 0, flight = FLIGHT) {
+    const sky = kind === "asteroid" || kind === "meteor", side = this.shells.length % 2 ? 1 : -1;
+    // in from the edge of the view over the horizon, or down at a slant from far out
+    const from = sky ? (this.beside(to, kind === "asteroid" ? 2600 : 1500, 0.9 + Math.random() * 0.8).map((v) => v * (kind === "asteroid" ? 2.7 : 1.9)) as V3)
+      : this.earth(norm([side * (0.9 + Math.random() * 0.3), -0.75 + Math.random() * 0.9, 0.35]));
+    this.shells.push({ kind, from, to: norm(to), t0: this.time + wait, flight, sky, hit: false });
+  }
+
+  /** Holds the laser on a point of the canvas, or null to let go. It burns for three and a half seconds at most. */
+  burn(x: number | null, y = 0) {
+    if (x === null) this.beam = null;
+    else {
+      const at = this.under(x, y);
+      if (!at) return;
+      if (this.beam) this.beam.at = at;
+      else {
+        this.beam = { at, last: at, left: 3.5, marks: 1 };
+        this.blast(at, "burn");
+      }
+    }
+  }
+
+  private drag(dt: number) {
+    const b = this.beam;
+    if (!b) return;
+    b.left -= dt;
+    const step = (BLASTS.burn.nm * 1.7) / EARTH_NM;
+    for (let n = 0; n < 3; n++) { // scorch marks along the way it has come, evenly spaced
+      const gap = Math.acos(Math.min(1, b.at[0] * b.last[0] + b.at[1] * b.last[1] + b.at[2] * b.last[2]));
+      if (gap < step || b.left <= 0) break;
+      b.last = norm([0, 1, 2].map((i) => b.last[i] + ((b.at[i] - b.last[i]) * step) / gap) as V3);
+      this.blast(b.last, "burn");
+      if (++b.marks >= 12) b.left = 0;
+    }
+    if (b.left <= 0) this.beam = null; // spent
   }
 
   private world(e: V3): V3 {
@@ -295,7 +384,7 @@ export class Chaos {
     return [w[0] * Math.cos(a) + z * Math.sin(a), y, -w[0] * Math.sin(a) + z * Math.cos(a)];
   }
 
-  private strike(at: V3) {
+  private blast(at: V3, kind: Blast) {
     const sparks = new Float32Array(4 * 240);
     for (let i = 0; i < 240; i++) {
       const a = Math.random() * 2 * Math.PI, out = Math.random() ** 0.7;
@@ -303,10 +392,18 @@ export class Chaos {
       const flat = norm([side[0] - at[0] * k, side[1] - at[1] * k, side[2] - at[2] * k]), up = 0.35 + 0.9 * (1 - out) * Math.abs(Math.sin(a)) + 0.25;
       sparks.set([flat[0] * out + at[0] * up, flat[1] * out + at[1] * up, flat[2] * out + at[2] * up, 0.35 + Math.random() * 0.75], 4 * i);
     }
-    if (this.hits.length === MAX_HITS) this.fleet.open(this.hits.shift()!.closure.id); // the oldest fire makes room
-    const before = this.fleet.bill.sunk, closure = this.fleet.strike(at, RULES.radiusNm / EARTH_NM, RULES.days);
-    this.hits.push({ at, t: this.time, seed: Math.random(), sparks, closure, opened: closure.lanes.size ? Infinity : -1 });
-    this.onHit(closure, this.fleet.bill.sunk - before, this.oil.spill(this.fleet.wrecks));
+    const { nm, days, size } = BLASTS[kind], hit: Hit = { at, t: this.time, seed: Math.random(), sparks, closure: null, opened: -1, size, slow: kind === "eruption" };
+    if (this.hits.length === MAX_HITS) { // the oldest makes room, a torpedo's before a missile's
+      const [old] = this.hits.splice(Math.max(0, this.hits.findIndex((h) => !h.closure)), 1);
+      if (old.closure) this.fleet.open(old.closure.id);
+    }
+    this.hits.push(hit);
+    if (!nm) return;
+    const before = this.fleet.bill.sunk, closure = this.fleet.strike(at, nm / EARTH_NM, days), sunk = this.fleet.bill.sunk - before;
+    hit.closure = closure;
+    if (closure.lanes.size) hit.opened = Infinity;
+    if (kind === "asteroid" && this.forces.isWater(at)) this.forces.quake(at);
+    this.onHit({ kind, at, closure, sunk, tankers: this.oil.spill(this.fleet.wrecks) });
   }
 
   private tick = (now: number) => {
@@ -318,7 +415,9 @@ export class Chaos {
     if (this.intro) this.glide();
     else {
       this.fleet.step(dt * this.pace, THINKING);
+      this.forces.step(dt * this.pace);
       this.oil.step(dt * this.pace);
+      this.drag(dt);
     }
     if (this.spark && this.time - this.spark.t0 > 7) this.spark = null;
     if (!this.held) {
@@ -329,18 +428,18 @@ export class Chaos {
       this.spinPitch *= f;
     }
     if (!this.intro) this.dist += (this.near - this.dist) * (1 - Math.exp(-dt * 7));
-    for (const m of this.missiles) if (!m.hit && this.time - m.t0 >= FLIGHT) {
+    for (const m of this.shells) if (!m.hit && this.time - m.t0 >= m.flight) {
       m.hit = true;
-      this.strike(m.to);
+      this.blast(m.to, m.kind);
     }
-    this.missiles = this.missiles.filter((m) => this.time - m.t0 < FLIGHT + 2.5);
+    this.shells = this.shells.filter((m) => this.time - m.t0 < m.flight + 2.5);
     this.measure(() => this.paint());
   };
 
   private glide() {
     const { t0, dist, shift } = this.intro!, x = Math.max(0, Math.min(1, (this.time - t0 - BURN) / GLIDE)), f = x * x * x * (x * (6 * x - 15) + 10);
     this.dist = dist + (this.near - dist) * f - 0.5 * Math.sin(Math.PI * f) ** 2; // a little closer on the way
-    this.shift = [shift[0] * (1 - f), shift[1] * (1 - f)];
+    this.shift = [0, 1].map((i) => shift[i] + (this.rest[i] - shift[i]) * f);
     if (x === 1) this.intro = null;
   }
 
@@ -355,9 +454,11 @@ export class Chaos {
       timer.query = null;
       if (!bad) {
         this.cost = this.cost ? this.cost * 0.9 + ms * 0.1 : ms;
-        const next = this.cost > 15 && this.quality > 0.55 ? this.quality * 0.88 : this.cost < 9 && this.quality < 1 ? Math.min(1, this.quality * 1.1) : this.quality;
+        // a sudden heavy frame is answered at once, a slow drift gently
+        const next = ms > 24 && this.quality > 0.42 ? Math.max(0.42, this.quality * Math.max(0.5, Math.sqrt(14 / ms)))
+          : this.cost > 15 && this.quality > 0.48 ? this.quality * 0.88 : this.cost < 8 && this.quality < 1 ? Math.min(1, this.quality * 1.1) : this.quality;
         if (next !== this.quality) {
-          this.cost *= (next / this.quality) ** 2;
+          this.cost = Math.min(this.cost, ms) * (next / this.quality) ** 2;
           this.quality = next;
           this.resize();
         }
@@ -374,7 +475,7 @@ export class Chaos {
     const age = (h: Hit) => time - h.t;
     let shakeX = 0, shakeY = 0;
     if (!this.still) for (const h of this.hits) if (age(h) < 1.6) {
-      const k = 0.55 * Math.exp(-age(h) * 3.2);
+      const k = 0.55 * Math.abs(h.size) ** 1.5 * Math.exp((-age(h) * 3.2) / Math.max(1, h.size));
       shakeX += Math.sin(time * 71) * k;
       shakeY += Math.cos(time * 87) * k;
     }
@@ -400,14 +501,18 @@ export class Chaos {
     gl.uniform3fv(u.uSun, this.earth(SUN));
     gl.uniform3fv(u.uSmoke, SMOKE);
     gl.uniform1i(u.uHits, this.hits.length);
-    const a = new Float32Array(4 * MAX_HITS), b = new Float32Array(4 * MAX_HITS);
+    const a = new Float32Array(4 * MAX_HITS), b = new Float32Array(4 * MAX_HITS), fires = new Float32Array(3 * MAX_HITS);
     this.hits.forEach((h, i) => {
-      a.set([...h.at, h.t], 4 * i);
-      if (h.opened === Infinity && !this.fleet.closures.includes(h.closure)) h.opened = time;
-      b.set([h.opened < 0 ? 0 : h.closure.radius, h.seed, h.opened === Infinity ? 1 : Math.max(0, 1 - (time - h.opened) / 2)], 4 * i);
+      // an eruption goes on, so its cloud ages slowly
+      a.set([...h.at, h.slow ? time - Math.min(age(h), 3 + (age(h) - 3) * 0.16) : h.t], 4 * i);
+      if (h.opened === Infinity && !this.fleet.closures.includes(h.closure!)) h.opened = time;
+      b.set([h.opened < 0 ? 0 : h.closure!.radius, h.seed, h.opened === Infinity ? 1 : Math.max(0, 1 - (time - h.opened) / 2), h.size], 4 * i);
+      const old = time - a[4 * i + 3], big = Math.min(Math.abs(h.size), 1.6);
+      fires.set([(0.14 * (1 - Math.exp(-old * 3)) + 0.62 * (1 - Math.exp(-old * 0.075))) * big, 0.35 + 0.65 * Math.exp(-old * 0.02), big], 3 * i);
     });
     gl.uniform4fv(u["uHit[0]"], a);
     gl.uniform4fv(u["uKind[0]"], b);
+    gl.uniform3fv(u["uFire[0]"], fires);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.map);
     gl.uniform1i(u.uShape, 0);
@@ -456,7 +561,7 @@ export class Chaos {
       const w = this.world(h.at);
       if (w[2] < 0.1) return;
       const z = this.dist - w[2];
-      waves.set([0.5 + (((w[0] * this.focal) / z + this.shift[0]) / 2) * (screen.h / screen.w), 0.5 + ((w[1] * this.focal) / z + this.shift[1]) / 2, age(h) * 0.5, this.still ? 0 : Math.exp(-age(h) * 2.2)], 4 * i);
+      waves.set([0.5 + (((w[0] * this.focal) / z + this.shift[0]) / 2) * (screen.h / screen.w), 0.5 + ((w[1] * this.focal) / z + this.shift[1]) / 2, age(h) * 0.5, this.still ? 0 : Math.min(2, Math.abs(h.size)) * Math.exp(-age(h) * 2.2)], 4 * i);
     });
     gl.uniform4fv(f.u["uBlast[0]"], waves);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -480,9 +585,37 @@ export class Chaos {
     put(gl.TEXTURE2, this.film, "uOil", fresh ? oil.film : null);
     put(gl.TEXTURE3, this.shore, "uCoast", oil.coastChanged && this.painted % 10 === 5 ? oil.coast : null);
     if (this.painted % 10 === 5) oil.coastChanged = false;
-    const booms = new Float32Array(4 * OIL.crews);
-    oil.crews.forEach((c, i) => c.since !== null && booms.set([...c.at, OIL.boom / EARTH_NM], 4 * i));
-    gl.uniform4fv(u["uBoom[0]"], booms);
+    const areas: number[][] = [], marks: number[][] = [], add = (at: V3, nm: number, ...mark: number[]) => {
+      areas.push([...at, nm / EARTH_NM]);
+      marks.push(mark);
+    };
+    for (const c of oil.crews) if (c.since !== null) add(c.at, OIL.boom, 1, 1, 0, 0);
+    for (const f of this.forces.all) {
+      if (f.kind === "hurricane") add(f.at, f.nm * 1.25, 2, f.power, f.at[1] < 0 ? -1 : 1, 0);
+      else if (f.kind === "volcano") add(f.ash, f.nm * 1.1, 3, f.power, 0, 0);
+      else if (f.kind === "mines") add(f.at, f.nm, 5, f.known ? 1 : 0, 0, 0);
+      else if (f.kind === "submarine") add(f.at, f.nm, 6, f.known ? 1 : 0, 0, 0);
+      else if (!f.track) add(f.at, f.nm, 4, 1, 0, 0);
+    }
+    const n = Math.min(MAX_AREAS, areas.length);
+    gl.uniform1i(u.uAreas, n);
+    if (n) {
+      gl.uniform4fv(u["uArea[0]"], areas.slice(0, n).flat());
+      gl.uniform4fv(u["uMark[0]"], marks.slice(0, n).flat());
+    }
+    const { wave } = this.forces;
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, this.wave);
+    if (wave && wave !== this.waved) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 720, 360, gl.RED, gl.FLOAT, wave.nm.map((v) => Math.min(v, 30_000)));
+    this.waved = wave;
+    gl.uniform1i(u.uWave, 4);
+    gl.uniform1f(u.uFront, this.forces.front);
+  }
+
+  /** Which way something is pointing on the screen, as a share of a turn clockwise from up. */
+  private heading(at: V3, ahead: V3): number {
+    const a = this.world(at), b = this.world(ahead), t = Math.atan2(b[0] - a[0], b[1] - a[1]) / (2 * Math.PI);
+    return ((t % 1) + 1) % 1 * 0.999;
   }
 
   private view(p: Program, toWorld: Float32Array, screen: Target) {
@@ -526,6 +659,35 @@ export class Chaos {
         dots.push(e[0] * 1.003, e[1] * 1.003, e[2] * 1.003, v.turned ? 7.4 : 5, c[0] * k, c[1] * k, c[2] * k, 1);
       }
     }
+    const hulls: number[] = [];
+    for (const f of this.forces.all) {
+      if (f.kind === "submarine") hulls.push(...f.at.map((v) => v * 1.005), 25, 0.42, 0.45, 0.5, 2 + this.heading(f.at, norm([0, 1, 2].map((i) => 2 * f.at[i] - f.was[i] + 1e-7) as V3)));
+      if (f.kind !== "warships") continue;
+      // on patrol they circle; under way they keep station behind the one that leads
+      const total = f.track ? f.track.nm[f.track.nm.length - 1] : 0, bow = f.track ? placeOn(f.track, Math.min(total, total - f.left + 40)) : null;
+      for (let i = 0; i < 5; i++) {
+        const round = this.time * 0.12 + (i * 2 * Math.PI) / 5, back = [0, 95, 95, 190, 190][i], side = [0, 1, -1, 1, -1][i] * [0, 60, 60, 120, 120][i];
+        if (!f.track) {
+          const at = this.beside(f.at, f.nm * 0.62, round);
+          hulls.push(...at.map((v) => v * 1.005), 30, 1.3, 1.3, 1.3, 2 + this.heading(at, this.beside(f.at, f.nm * 0.62, round + 0.05)));
+          continue;
+        }
+        const lead = placeOn(f.track, Math.max(0, total - f.left - back)), at = i ? this.abeam(lead, bow!, side) : lead;
+        hulls.push(...at.map((v) => v * 1.005), 30, 1.3, 1.3, 1.3, 2 + this.heading(lead, bow!));
+      }
+      if (f.track) for (let nm = total - f.left + 120; nm < total; nm += Math.max(45, total / 120)) {
+        const p = placeOn(f.track, nm);
+        glow.push(p[0] * 1.003, p[1] * 1.003, p[2] * 1.003, 4.5, 1.6, 1.6, 1.6, 0.8);
+      }
+    }
+    if (this.beam) { // straight down from orbit, white in the middle
+      const { at } = this.beam, flick = 0.85 + 0.3 * Math.random();
+      for (let i = 0; i < 170; i++) {
+        const up = 1.002 + (i / 170) ** 1.5 * 1.5;
+        glow.push(at[0] * up, at[1] * up, at[2] * up, 9, 0.9 * flick, 1.6 * flick, 2.6 * flick, 0.8);
+      }
+      glow.push(...at.map((v) => v * 1.004), 60, 5 * flick, 6 * flick, 8 * flick, 0.7);
+    }
     for (const c of this.oil.crews) { // white, larger than any other ship, with the way still to go marked out
       const total = c.track.nm[c.track.nm.length - 1], pulse = 1 + 0.4 * Math.sin(this.time * 6);
       glow.push(c.at[0] * 1.004, c.at[1] * 1.004, c.at[2] * 1.004, 15, 2.2 * pulse, 2.2 * pulse, 2.2 * pulse, 1);
@@ -534,26 +696,35 @@ export class Chaos {
         glow.push(p[0] * 1.003, p[1] * 1.003, p[2] * 1.003, 4.5, 1.6, 1.6, 1.6, 0.8);
       }
     }
-    for (const m of this.missiles) {
-      const s = (this.time - m.t0) / FLIGHT;
+    for (const m of this.shells) {
+      const s = (this.time - m.t0) / m.flight, big = m.kind === "asteroid" ? 3.6 : m.kind === "nuke" ? 1.15 : m.sky ? 1 : 0.8;
       for (let i = 0; i < TRAIL; i++) {
-        const back = i / TRAIL, p = s - back * 0.5;
+        const back = i / TRAIL, p = s - back * (m.sky ? 0.3 : 0.5);
         if (p < 0 || p > 1) continue;
-        const k = m.from.map((v, j) => v * (1 - p) + m.to[j] * p) as V3, l = Math.hypot(...k), up = 1 + 0.5 * Math.sin(Math.PI * Math.min(1, p)) ** 0.85 * (1 - p * 0.35);
-        const fade = (1 - back) ** 2 * Math.max(0, 1 - Math.max(0, s - 1) * 1.3);
-        const hot = i < 3 ? 9 : 1.6;
-        glow.push((k[0] / l) * up, (k[1] / l) * up, (k[2] / l) * up, i < 3 ? 13 : 7 + back * 9, hot, hot * (0.75 - back * 0.45), hot * (0.42 - back * 0.4), fade * (i < 3 ? 1 : 0.4));
+        let k = m.from.map((v, j) => v * (1 - p) + m.to[j] * p) as V3;
+        if (!m.sky) {
+          const l = Math.hypot(...k), up = 1 + 0.5 * Math.sin(Math.PI * Math.min(1, p)) ** 0.85 * (1 - p * 0.35);
+          k = [(k[0] / l) * up, (k[1] / l) * up, (k[2] / l) * up];
+        }
+        const fade = (1 - back) ** 2 * Math.max(0, 1 - Math.max(0, s - 1) * 1.3), hot = i < 3 ? 9 : m.sky ? 3 : 1.6;
+        glow.push(...k, (i < 3 ? 13 : 7 + back * 9) * big, hot, hot * (0.75 - back * 0.45), hot * (0.42 - back * 0.4), fade * (i < 3 ? 1 : 0.4));
       }
     }
     for (const h of this.hits) {
       const t = this.time - h.t;
+      const size = Math.abs(h.size);
+      if (h.slow && this.fleet.now < h.closure!.until) for (let i = 0; i < 90; i++) { // a fountain that keeps going
+        const life = h.sparks[4 * i + 3] * 1.8, x = ((t + i * 0.37) % life) / life, up = 0.13 * x * 2.2 * (1 - x * 0.75);
+        glow.push(...([0, 1, 2].map((j) => h.at[j] * (1.003 + up) + h.sparks[4 * i + j] * 0.05 * x) as V3), 4.5 * (1 - x * 0.5), 6 * (1 - x), 2.6 * (1 - x), 0.5 * (1 - x), 0.9);
+      }
       if (t > 3.4) continue;
-      for (let i = 0; i < 240; i++) {
+      for (let i = 0; i < Math.min(240, 60 + 180 * size); i++) {
         const life = h.sparks[4 * i + 3] * 3, x = t / life;
         if (x > 1) continue;
-        const go = 0.3 * (1 - Math.exp(-t * 1.5)), drop = 0.045 * t * t;
+        const go = 0.3 * size ** 0.6 * (1 - Math.exp(-t * 1.5)), drop = 0.045 * Math.max(1, size) * t * t;
         const p = [0, 1, 2].map((j) => h.at[j] * (1.004 - drop) + h.sparks[4 * i + j] * go) as V3;
-        if (Math.hypot(...p) < 1) continue;
+        const high = Math.hypot(...p);
+        if (high < 1 || high > 1.6) continue; // fallen back, or on its way past the camera
         const heat = (1 - x) ** 1.5 * 5;
         glow.push(...p, 4.5 * (1 - x * 0.6), heat, heat * (0.62 - 0.4 * x), heat * (0.24 - 0.22 * x), 0.9);
       }
@@ -563,7 +734,7 @@ export class Chaos {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.pointBuffer);
     const u = this.points.u;
     gl.enable(gl.BLEND);
-    for (const [list, hard] of [[this.dots, 1], [glow, 0]] as const) {
+    for (const [list, hard] of [[this.dots, 1], [glow, 0], [hulls, 1]] as const) {
       if (!list.length) continue;
       gl.blendFunc(gl.SRC_ALPHA, hard ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE);
       gl.uniform1f(u.uHard, hard);

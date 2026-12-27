@@ -54,6 +54,8 @@ export class Oil {
   area = 0;
   spilled = 0;
   skimmed = 0;
+  /** Whatever else shuts lanes without anyone knowing for how long. Looked at together, so ships think again only once. */
+  also: { busy: boolean; lanes: () => Iterable<number> } | null = null;
   private readonly sea: Sea;
   private readonly fleet: Fleet;
   private readonly random: () => number;
@@ -62,6 +64,7 @@ export class Oil {
   private readonly thick = new Float32Array(720 * 360);
   private lanes = new Set<number>();
   private nextLook = 0;
+  private held = false; // some lane is shut
 
   constructor(sea: Sea, fleet: Fleet, random: () => number = Math.random) {
     this.sea = sea;
@@ -90,6 +93,12 @@ export class Oil {
     this.film.fill(0);
     this.coastChanged = true;
     this.lanes = new Set();
+    this.held = false;
+  }
+
+  /** Looks at the lanes again at once. */
+  lookSoon() {
+    this.nextLook = 0;
   }
 
   /** Nautical miles of sea lane shut by oil. */
@@ -167,7 +176,7 @@ export class Oil {
 
   /** Moves the oil and the crews on, and tells ships which lanes it shuts. */
   step(days: number) {
-    if (!this.count && !this.crews.length && !this.lanes.size) return;
+    if (!this.count && !this.crews.length && !this.lanes.size && !this.also?.busy && !this.held) return;
     for (let left = days; left > 0; left -= 0.25) this.drift(Math.min(0.25, left));
     this.work(days);
     if (this.fleet.now < this.nextLook) return;
@@ -265,7 +274,7 @@ export class Oil {
     }
   }
 
-  /** Finds the lanes that oil lies thick on. A shut lane opens only once it is well clear, so lanes do not flicker. */
+  /** Finds the lanes that oil lies thick on, and passes them on with any others. A shut lane opens only once it is well clear, so lanes do not flicker. */
   private look() {
     const { thick, cells, first } = this;
     thick.fill(0);
@@ -286,7 +295,10 @@ export class Oil {
       }
     }
     this.lanes = now;
-    this.fleet.setOil(now, 2 * OIL.look); // twice as long as needed, so nobody slips in between looks
+    const all = new Set(now);
+    if (this.also) for (const e of this.also.lanes()) all.add(e);
+    this.held = all.size > 0;
+    this.fleet.setLoose(all, 2 * OIL.look); // twice as long as needed, so nobody slips in between looks
   }
 
   /** Draws the drops into `film`, each a soft spot. */

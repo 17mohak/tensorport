@@ -11,11 +11,16 @@ uniform vec2 uShift;          // where the globe stands, in half screen heights 
 uniform mat3 uToEarth;
 uniform vec3 uSun;            // earth space
 uniform int uHits;
-uniform vec4 uHit[16];        // where on the globe, and when
-uniform vec4 uKind[16];       // radius of the water it shut, random seed, how shut that still is, -
+uniform vec4 uHit[28];        // where on the globe, and when
+uniform vec4 uKind[28];       // radius of the water it shut, random seed, how shut that still is, size with a nuke as 1 and below 0 for no cloud
+uniform vec3 uFire[28];       // how far each has burnt over land, how hard its edge still burns, its size
 uniform vec4 uSpark;          // where the planet was lit, and how long ago; below 0 when it is not alight
 uniform sampler2D uShape, uOil, uCoast; // the map; how thick oil lies; how black the shore is
-uniform vec4 uBoom[3];        // where a boom rings oil, and its radius, or 0
+uniform int uAreas;
+uniform vec4 uArea[14];       // booms, storms, ash, blockades, mines and submarines: where, and radius
+uniform vec4 uMark[14];       // which of those it is, how strong, which way it spins, seed
+uniform sampler2D uWave;      // nautical miles from where a wave began
+uniform float uFront;         // how far it has run; below 0 when there is none
 uniform sampler3D uNoise;
 const float PI = 3.14159265;
 float n3(vec3 p) { return texture(uNoise, p * 0.0625).r; } // three lumps to a unit
@@ -60,25 +65,25 @@ float cloudShape(vec3 p, vec3 s, float age, float seed) {
 vec4 mushrooms(vec3 o, vec3 d, float stop, float dither) {
   vec4 sum = vec4(0.0);
   for (int i = 0; i < uHits; i++) {
-    float age = uTime - uHit[i].w;
-    if (age < 0.0 || age > 17.0) continue;
+    float age = uTime - uHit[i].w, z = uKind[i].w;
+    if (age < 0.0 || age > 17.0 || z <= 0.0) continue;
     vec3 s = uHit[i].xyz;
-    vec2 t = ball(o - s * 1.085, d, 0.19);
+    vec2 t = ball(o - s * (1.0 + 0.085 * z), d, 0.19 * z);
     float a = max(t.x, 0.0), b = min(t.y, stop);
     if (b <= a) continue;
     float fade = smoothstep(17.0, 8.0, age), step_ = (b - a) / 30.0, at = a + step_ * dither;
     vec4 one = vec4(0.0);
     for (int k = 0; k < 30 && one.a < 0.97; k++, at += step_) {
-      vec3 p = o + d * at;
+      vec3 p = s + (o + d * at - s) / z; // shaped as a nuke, then scaled
       float f = cloudShape(p, s, age, uKind[i].y);
-      if (f > 0.0) { at += min(f * 0.6, 0.02); continue; }
+      if (f > 0.0) { at += min(f * 0.6, 0.02) * z; continue; }
       float dense = smoothstep(0.0, -0.022, f) * fade;
       float deep = clamp(-f * 30.0, 0.0, 1.0), crease = fbm(p * 30.0 - s * age * 0.5);
       float hot = deep * (0.45 + 1.1 * crease) * exp(-age * 0.24) * 1.35 + exp(-age * 3.2) * 1.1;
       float veil = smoothstep(-0.02, 0.022, cloudShape(p + uSun * 0.02, s, age, uKind[i].y));
       float lit = 0.07 + 0.93 * mix(0.16, 1.0, veil) * smoothstep(-0.25, 0.5, dot(normalize(p - s * dot(p, s) * 0.96), uSun)) * smoothstep(-0.12, 0.15, dot(s, uSun));
       vec3 c = uSmoke * lit * (0.75 + 0.5 * crease) + heat(hot) * 1.25 * smoothstep(0.12, 0.62, hot);
-      float cover = 1.0 - exp(-dense * step_ * 190.0);
+      float cover = 1.0 - exp(-dense * step_ / z * 190.0);
       one.rgb += (1.0 - one.a) * cover * c;
       one.a += (1.0 - one.a) * cover;
     }
@@ -92,16 +97,17 @@ vec4 mushrooms(vec3 o, vec3 d, float stop, float dither) {
 /** A see-through globe of white lines that burns: fire creeps over land and stops at the sea. */
 export const FIRE = `${COMMON}${MUSHROOM}
 /** How burnt a place is (x), and how hard it is burning now (y). Fire creeps over land and stops at the sea. */
-vec2 burning(vec3 e) {
+vec2 burning(vec3 e, int near_) { // only the hits whose bit is set
   vec2 b = vec2(0.0);
   float lump = (n3(e * 2.2) - 0.5) * 0.3 + (n3(e * 7.0) - 0.5) * 0.11;
   for (int i = 0; i < uHits; i++) {
-    float age = uTime - uHit[i].w, g = gap(e, uHit[i].xyz);
-    if (age < 0.0 || g > 1.1) continue;
-    float R = 0.14 * (1.0 - exp(-age * 3.0)) + 0.62 * (1.0 - exp(-age * 0.075));
-    float in_ = R - g - lump * smoothstep(0.0, 0.35, g);
+    if ((near_ >> i & 1) == 0) continue;
+    vec3 off = e - uHit[i].xyz;
+    float R = uFire[i].x, z = uFire[i].z, far = R + 0.24 * z;
+    if (dot(off, off) > far * far) continue;
+    float g = length(off), in_ = R - g - lump * z * smoothstep(0.0, 0.35 * z, g);
     b.x = max(b.x, smoothstep(0.0, 0.035, in_));
-    b.y = max(b.y, smoothstep(-0.01, 0.02, in_) * exp(-max(in_, 0.0) * 15.0) * (0.35 + 0.65 * exp(-age * 0.02)));
+    b.y = max(b.y, smoothstep(-0.01, 0.02, in_) * exp(-max(in_, 0.0) * 15.0) * uFire[i].y);
   }
   if (uSpark.w >= 0.0) { // the first fire runs once round the planet and burns itself out
     float in_ = uSpark.w * (0.5 + 0.55 * uSpark.w) - acos(clamp(dot(e, uSpark.xyz), -1.0, 1.0)) - lump * 0.7;
@@ -111,6 +117,38 @@ vec2 burning(vec3 e) {
   return b;
 }
 float drawn(float v, float w) { return smoothstep(w, w * 0.35, abs(v)); }
+/** Things that sit on the sea for a while, each drawn over what is there. */
+vec3 area(vec3 c, vec3 e, int i, float land) {
+  float R = uArea[i].w, g = gap(e, uArea[i].xyz);
+  if (g > R * 1.25) return c;
+  vec3 mid = uArea[i].xyz, x = normalize(cross(mid, vec3(0.0, 1.0, 0.001))), y = cross(x, mid);
+  vec2 at = vec2(dot(e, x), dot(e, y)) / R;
+  float kind = uMark[i].x, power = uMark[i].y, r = length(at), turn = atan(at.x, at.y);
+  if (kind < 1.5) // a boom
+    return c + vec3(1.5) * drawn(g - R, 0.0042) * smoothstep(0.3, 0.4, abs(fract(turn * 16.0 / PI + uTime * 0.08) - 0.5) * 2.0);
+  if (kind < 2.5) { // a storm: arms wound round an open eye
+    float spin = uMark[i].z, wound = turn * spin + 3.4 * log(r + 0.09) - uTime * 1.5;
+    float arms = pow(0.5 + 0.5 * cos(wound * 2.0), 1.6), torn = fbm(e * 30.0 + mid * uTime * 0.15) * 1.5;
+    float body = smoothstep(1.15, 0.3, r) * (0.3 + 0.9 * arms) * torn, wall = exp(-pow((r - 0.13) / 0.05, 2.0));
+    float cover = clamp((body + wall * 0.9) * smoothstep(0.05, 0.1, r) * (0.35 + 0.65 * power), 0.0, 1.0);
+    return mix(c, vec3(0.62, 0.66, 0.72) * (0.35 + 0.9 * arms * torn + wall), cover);
+  }
+  if (kind < 3.5) { // ash
+    float ragged = fbm(e * 16.0 + vec3(uTime * 0.02, 0.0, 0.0)), cover = smoothstep(1.05, 0.35, r + (ragged - 0.5) * 1.3) * power;
+    return mix(c, vec3(0.13, 0.115, 0.105) * (0.35 + 1.4 * fbm(e * 40.0)), cover * 0.93);
+  }
+  if (kind < 4.5) { // a blockade: a plain ring with ticks turned inwards
+    float ring = drawn(g - R, 0.0035), ticks = step(0.86, abs(fract(turn * 12.0 / PI) - 0.5) * 2.0) * smoothstep(0.83, 0.85, r) * step(r, 1.0);
+    return c + vec3(1.1) * max(ring, ticks) * power;
+  }
+  if (kind < 5.5) { // mines: a loose grid of them, brighter once found
+    vec2 cell = at * 3.2, id = floor(cell), off = vec2(fract(sin(dot(id, vec2(12.9, 78.2))) * 43758.5), fract(sin(dot(id, vec2(39.3, 11.1))) * 24634.6)) - 0.5;
+    float d = length(fract(cell) - 0.5 - off * 0.45), blink = 0.55 + 0.45 * sin(uTime * 3.0 + off.x * 20.0);
+    return c + vec3(1.0) * step(r, 1.0) * (1.0 - land) * (smoothstep(0.17, 0.11, d) * (0.35 + power * 0.9 * blink)) + vec3(0.6) * drawn(g - R, 0.003) * power;
+  }
+  float ping = fract(uTime * 0.55); // a submarine, sounding
+  return c + vec3(0.75) * (drawn(g - R * ping, 0.0035) * (1.0 - ping) + 0.4 * drawn(g - R, 0.0022) * power);
+}
 vec3 sheet(vec3 e, float strength, float facing) {
   vec2 uv = place(e), dx = dFdx(uv), dy = dFdy(uv);
   dx.x -= floor(dx.x + 0.5); dy.x -= floor(dy.x + 0.5);
@@ -122,7 +160,7 @@ vec3 sheet(vec3 e, float strength, float facing) {
   float land = smoothstep(0.495, 0.51, sh.r), contour = 0.0;
   float level = (sh.g - 0.5) * 17.0;
   contour = land * drawn(abs(fract(level) - 0.5), fwidth(level) * 0.8) * step(1.0, level);
-  vec2 b = burning(e);
+  vec2 b = burning(e, -1);
   float fuel = max(land, coast);
   float flick = 0.7 + 0.6 * n3(e * 9.0 + vec3(0.0, uTime * 0.21, uTime * 0.13));
   vec3 line = vec3(1.0) * (coast * 0.92 + grid * 0.15 + contour * 0.12);
@@ -131,11 +169,11 @@ vec3 sheet(vec3 e, float strength, float facing) {
   float crack = pow(1.0 - abs(fbm(e * 15.0) * 2.0 - 1.0), 11.0);
   c += land * b.x * (heat(b.y * 0.7 * flick) * (0.03 + crack * 1.1) + vec3(0.5, 0.07, 0.008) * crack * 0.35);
   for (int i = 0; i < uHits; i++) {
-    float age = uTime - uHit[i].w, g = gap(e, uHit[i].xyz);
-    if (age < 0.0 || g > 1.3) continue;
-    float reach = 0.95 * (1.0 - exp(-age * 0.6));
-    c += vec3(1.0) * drawn(g - reach, 0.004 + 0.002 * age) * exp(-age * 0.8) * 1.6;
-    c += (coast + grid * 0.5 + 0.02) * vec3(1.0, 0.6, 0.25) * exp(-g * 5.0) * exp(-age * 2.0) * 3.0;
+    float age = uTime - uHit[i].w, g = gap(e, uHit[i].xyz), z = sqrt(abs(uKind[i].w));
+    if (age < 0.0 || g > 1.3 * z) continue;
+    float reach = 0.95 * z * (1.0 - exp(-age * 0.6));
+    c += vec3(1.0) * drawn(g - reach, 0.004 + 0.002 * age) * exp(-age * 0.8) * smoothstep(2.9, 1.7, age) * smoothstep(0.5, 0.95, z) * step(0.0, uKind[i].w) * 1.6 * z;
+    c += (coast + grid * 0.5 + 0.02) * vec3(1.0, 0.6, 0.25) * exp(-g * 5.0 / z) * exp(-age * 2.0) * 3.0 * z;
     if (uKind[i].x > 0.0) { // shut water: hatched, as the live map marks a closure
       float size = uKind[i].x * (1.0 - exp(-age * 2.2)), on = uKind[i].z * (1.0 - land);
       vec2 s2 = gl_FragCoord.xy / uSize.y * 170.0;
@@ -157,11 +195,12 @@ vec3 sheet(vec3 e, float strength, float facing) {
       c = mix(c, vec3(0.03, 0.018, 0.01) + vec3(0.2, 0.11, 0.045) * pow(1.0 - abs(fbm(e * 60.0) * 2.0 - 1.0), 6.0), tar * 0.97);
       c += vec3(0.42, 0.23, 0.09) * coast * tar;
     }
-    for (int i = 0; i < 3; i++) if (uBoom[i].w > 0.0) {
-      vec3 mid = uBoom[i].xyz, x = normalize(cross(mid, vec3(0.0, 1.0, 0.0)));
-      float turn = atan(dot(e, x), dot(e, cross(x, mid)));
-      c += vec3(1.5) * drawn(gap(e, mid) - uBoom[i].w, 0.0042) * smoothstep(0.3, 0.4, abs(fract(turn * 16.0 / PI + uTime * 0.08) - 0.5) * 2.0);
-    }
+    for (int i = 0; i < uAreas; i++) c = area(c, e, i, land);
+  }
+  if (uFront >= 0.0) { // a crest, ripples behind it, and shores lit as it reaches them
+    float gone = uFront - texture(uWave, uv).r, weak = exp(-uFront / 7000.0) * strength;
+    float ripple = exp(-pow(gone / 70.0, 2.0)) + 0.5 * exp(-pow((gone - 260.0) / 80.0, 2.0)) + 0.25 * exp(-pow((gone - 520.0) / 90.0, 2.0));
+    c += vec3(0.62, 0.82, 1.0) * (ripple * 1.15 * (1.0 - land) + step(0.0, gone) * exp(-max(gone, 0.0) / 1100.0) * coast * 2.2) * weak;
   }
   return c * strength;
 }
@@ -182,13 +221,18 @@ void main() {
   // flames standing off the surface
   vec2 shell = ball(o, d, 1.1);
   if (shell.x < 1e8 && (uHits > 0 || uSpark.w >= 0.0)) {
-    float end = on ? hit.x : shell.y, step_ = (end - shell.x) / 24.0, t = shell.x + step_ * dither;
+    float end = on ? hit.x : shell.y, steps = uHits > 10 ? 13.0 : 22.0, step_ = (end - shell.x) / steps, t = shell.x + step_ * dither;
     vec3 fire = vec3(0.0); float cover = 0.0;
-    for (int i = 0; i < 24; i++, t += step_) {
+    int near_ = 0;
+    for (int i = 0; i < uHits; i++) { // leave out fires this ray never comes close to, or whose front has long passed it
+      vec3 v = uHit[i].xyz - o;
+      if (length(d * clamp(dot(v, d), shell.x, end) - v) < uFire[i].x + 0.2 * uFire[i].z + 0.05) near_ |= 1 << i;
+    }
+    for (int i = 0; i < int(steps) && (near_ != 0 || uSpark.w >= 0.0); i++, t += step_) {
       vec3 p = o + d * t; float rad = length(p); vec3 e = p / rad;
       float y = (rad - 1.0) / 0.1;
       if (y < 0.0 || y > 1.0) continue;
-      vec2 f = burning(e);
+      vec2 f = burning(e, near_);
       if (f.y < 0.02) continue;
       float land = smoothstep(0.485, 0.505, textureLod(uShape, place(e), 2.0).r);
       float tongue = fbm(e * 15.0 - e * (uTime * 0.9 - y * 1.6) + vec3(0.0, uTime * 0.25, 0.0));
@@ -213,11 +257,13 @@ uniform mat3 uToWorld;
 uniform vec2 uSize, uShift;
 uniform float uDist, uFocal, uPx;
 out vec4 vInk;
+flat out float vHull; // which way a warship points, or below 0 for anything round
 void main() {
   vec3 w = uToWorld * aPlace.xyz, o = vec3(0.0, 0.0, uDist), d = w - o;
   float b = dot(o, d), a = dot(d, d), c = dot(o, o) - 0.9985, h = b * b - a * c;
   bool hidden = h > 0.0 && (-b - sqrt(h)) / a < 0.999;
-  vInk = aInk;
+  vInk = vec4(aInk.rgb, min(aInk.a, 1.0));
+  vHull = aInk.a >= 2.0 ? (aInk.a - 2.0) * 6.2831853 : -1.0;
   if (length(aPlace.xyz) < 1.02) vInk.a *= smoothstep(0.04, 0.22, dot(normalize(w), -normalize(d))); // ships fade at the rim
   float z = -d.z;
   gl_Position = hidden || z < 0.05 ? vec4(2.0, 2.0, 2.0, 1.0) : vec4((w.xy * uFocal / z + uShift) * vec2(uSize.y / uSize.x, 1.0), 0.0, 1.0);
@@ -226,9 +272,18 @@ void main() {
   fragment: `#version 300 es
 precision highp float;
 in vec4 vInk;
+flat in float vHull;
 uniform float uHard;
 out vec4 colour;
 void main() {
+  if (vHull >= 0.0) { // a long hull with a sharp bow, edged in black so it stands clear of the lanes
+    vec2 p = (gl_PointCoord - 0.5) * vec2(2.0, -2.0);
+    p = vec2(p.x * cos(vHull) - p.y * sin(vHull), p.x * sin(vHull) + p.y * cos(vHull)); // bow along +y
+    float half_ = 0.3 * smoothstep(0.95, 0.1, p.y), d = max(abs(p.x) - half_, max(-p.y - 0.8, p.y - 0.95));
+    if (d > 0.13) discard;
+    colour = vec4(vInk.rgb * smoothstep(0.03, -0.04, d), vInk.a);
+    return;
+  }
   float r = length(gl_PointCoord - 0.5) * 2.0;
   float f = mix(exp(-r * r * 5.0) - 0.007, 1.0 - smoothstep(0.75, 0.95, r), uHard);
   if (f <= 0.0) discard;

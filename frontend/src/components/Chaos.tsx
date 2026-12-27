@@ -1,13 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Chaos as Earth, RULES, type Stand } from "@/lib/chaos/earth";
+import { Chaos as Earth, type Stand } from "@/lib/chaos/earth";
 import { type Bill, CO2, Fleet, toDegrees, type V3 } from "@/lib/chaos/fleet";
+import type { Force } from "@/lib/chaos/forces";
 import { OIL } from "@/lib/chaos/oil";
 import { namer } from "@/lib/chaos/names";
+import { ARSENAL, BLASTS, RULES, type Tool } from "@/lib/chaos/weapons";
 import type { Lanes, Run, World } from "@/lib/data";
 import { dollars, figure, short } from "@/lib/format";
 import { flat, fuelBill, lateGoods } from "@/lib/money";
+import { SHIPS } from "@/lib/ships";
+import { Arsenal } from "./Arsenal";
 import { Drums } from "./Drums";
 import { Workings } from "./Workings";
 
@@ -19,7 +23,7 @@ type Props = {
   from: () => Stand | null;
   onTrouble: (why: string) => void; onLeave: () => void;
 };
-type Panel = { day: number; bill: Bill; shut: { id: number; at: V3; left: number }[]; settled: boolean; oil: Slick | null };
+type Panel = { day: number; bill: Bill; shut: { id: number; name: string | V3; left: number; of: number }[]; loose: { id: number; name: string; state: string; recall: boolean }[]; settled: boolean; oil: Slick | null };
 type Slick = { area: number; shore: number; lanes: number; crews: { days: number | null }[] };
 /** The last hit, in words. */
 type News = { text: string; key: number };
@@ -27,13 +31,24 @@ type News = { text: string; key: number };
 const PACES = [["Stop", 0], ["Slow", 0.5], ["Fast", 2]] as const;
 /** Milliseconds of darkness between the lights going out and the globe catching fire. */
 const DARK = 1150;
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** What a force is up to, in a few words. */
+function stateOf(f: Force, now: number): string {
+  if (f.kind === "warships") return f.track ? `${plural(Math.max(1, Math.ceil(f.left / RULES.warships.knots / 24)), "day")} away` : "blockading";
+  if (f.kind === "mines") return f.known ? "found" : "not found yet";
+  if (f.kind === "submarine") return f.known ? "hunting" : "unseen";
+  if (f.kind === "hurricane") return `${Math.round(f.nm / 10) * 10} miles wide`;
+  return `${plural(Math.max(1, Math.ceil(f.ends - now)), "day")} left`;
+}
 
 export default function Chaos({ world, lanes, run, lit, from, onTrouble, onLeave }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null), earth = useRef<Earth | null>(null), down = useRef<{ x: number; y: number; far: number } | null>(null);
   const [ready, setReady] = useState(false), [shown, setShown] = useState(false), [pace, setPace] = useState(0.5);
-  const [tool, setTool] = useState<"fire" | "clean">("fire");
+  const [tool, setTool] = useState<Tool>("nuke");
   const [panel, setPanel] = useState<Panel | null>(null), [news, setNews] = useState<News | null>(null), [working, setWorking] = useState(false);
   const nameOf = useMemo(() => namer(world, run), [world, run]);
+  const salvo = useRef({ kind: "", n: 0, sunk: 0, tankers: 0, t: 0 }); // several hits told as one
   const told = useRef({ onTrouble, from });
   useEffect(() => { told.current = { onTrouble, from }; });
 
@@ -51,13 +66,44 @@ export default function Chaos({ world, lanes, run, lit, from, onTrouble, onLeave
     size.observe(el);
     c.onCrew = (sent) => setNews({ key: performance.now(), text: sent === "no oil" ? "No loose oil there to clean up." : sent === "no crew" ? "All the crews are out. Wait for one to finish."
       : `A crew has sailed from the nearest port. It needs ${Math.max(1, Math.round(sent.days))} ${sent.days < 1.5 ? "day" : "days"}.` });
-    c.onHit = (hit, sunk, tankers) => {
-      const lost = sunk * run.oneMarkIs, [lon, lat] = toDegrees(hit.at!);
-      const spill = tankers ? ` ${tankers * run.oneMarkIs} were tankers.${c.oil.current(lon, lat) ? "" : " No buoy has measured the current here, so the oil only spreads."}` : "";
-      const ships = lost ? ` ${lost} ships sunk.${spill}` : "";
-      setNews({ key: hit.id, text: hit.lanes.size ? `${nameOf(hit.at!)}: closed for ${RULES.days} days.${ships}` : `${nameOf(hit.at!)}: no sea lane within ${RULES.radiusNm} miles.${ships}` });
+    const say = (text: string) => setNews({ key: performance.now(), text }), n = run.oneMarkIs;
+    const losses = (sunk: number, tankers: number, at?: V3) => (sunk ? ` ${plural(sunk * n, "ship")} sunk.` : "") + (tankers ? ` ${tankers * n} were tankers.` : "")
+      + (tankers && at && !c.oil.current(...toDegrees(at)) ? " No buoy has measured the current here, so the oil only spreads." : "");
+    c.onHit = ({ kind, at, closure, sunk, tankers }) => {
+      const many = { warhead: "Cluster", meteor: "Meteors", burn: "Laser" }[kind as string], s = salvo.current;
+      if (many) {
+        const on = s.kind === kind && performance.now() - s.t < 4000;
+        salvo.current = { kind, n: on ? s.n + 1 : 1, sunk: (on ? s.sunk : 0) + sunk, tankers: (on ? s.tankers : 0) + tankers, t: performance.now() };
+        return say(`${many}: ${plural(salvo.current.n, "hit")}.${losses(salvo.current.sunk, salvo.current.tankers)}`);
+      }
+      const { nm, days } = BLASTS[kind];
+      say(`${nameOf(at)}: ${closure.lanes.size ? `closed for ${days} days.` : `no sea lane within ${nm} miles.`}${losses(sunk, tankers, at)}`);
     };
-    c.load().then(() => !gone && setReady(true)).catch((e) => !gone && told.current.onTrouble(e instanceof Error ? e.message : String(e)));
+    c.onForce = (kind, at, sent) => {
+      if (sent === "needs water") return say("That needs open water.");
+      if (sent === "no group") return say("All three groups of warships are out. Recall one first.");
+      if (kind === "warships") say(`Warships have sailed for ${nameOf(at)}. They need ${plural(Math.max(1, Math.round(sent.days)), "day")}.`);
+      if (kind === "mines") say(`${nameOf(at)}: mines laid. No ship knows yet.`);
+      if (kind === "submarine") say(`${nameOf(at)}: a submarine is on the hunt.`);
+      if (kind === "hurricane") say(`${nameOf(at)}: a hurricane is forming.`);
+      if (kind === "tsunami") say(`${nameOf(at)}: the sea floor has slipped. The wave is running.`);
+    };
+    const listen = () => {
+      c.forces.onNews = (x) => {
+        if (x.what === "mine") say(`${nameOf(x.at)}: a ship has found the mines.${losses(x.wrecks.length, x.tankers)} The rest keep away.`);
+        else if (x.what === "torpedo") say(`${nameOf(x.at)}: torpedoed.${losses(x.wrecks.length, x.tankers)}`);
+        else if (x.what === "storm") say(`${nameOf(x.at)}: caught in the storm.${losses(x.wrecks.length, x.tankers)}`);
+        else if (x.what === "blockade") say(`${nameOf(x.at)}: blockaded. Nothing gets past until the warships go.`);
+        else if (x.what === "caught") say(`${nameOf(x.at)}: warships have caught the submarine.`);
+        else if (x.what === "swept") say(`${nameOf(x.at)}: warships have cleared the mines.`);
+        else if (x.what === "flood") say(`The wave will shut ${plural(x.ports, "port")} for ${RULES.tsunami.days} days.`);
+      };
+    };
+    c.load().then(() => {
+      if (gone) return;
+      listen();
+      setReady(true);
+    }).catch((e) => !gone && told.current.onTrouble(e instanceof Error ? e.message : String(e)));
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       c.zoom(Math.exp(e.deltaY * 0.0009));
@@ -82,7 +128,8 @@ export default function Chaos({ world, lanes, run, lit, from, onTrouble, onLeave
       const c = earth.current;
       if (c) setPanel({
         day: c.fleet.now, bill: { ...c.fleet.bill }, settled: c.settled,
-        shut: c.fleet.closures.filter((x) => !x.oil).map((x) => ({ id: x.id, at: x.at!, left: x.until - c.fleet.now })).sort((a, b) => b.id - a.id),
+        shut: c.fleet.closures.filter((x) => !x.loose).map((x) => ({ id: x.id, name: x.name ?? x.at!, left: x.until - c.fleet.now, of: x.until - x.from })).sort((a, b) => b.id - a.id),
+        loose: c.forces.all.map((f) => ({ id: f.id, name: ARSENAL.find((w) => w.id === f.kind)!.name, state: stateOf(f, c.fleet.now), recall: f.kind === "warships" })),
         oil: c.oil.spilled ? { area: c.oil.area, shore: c.oil.shore, lanes: c.oil.shut, crews: c.oil.crews.map((x) => ({ days: x.since === null ? x.left / OIL.knots / 24 : null })) } : null,
       });
     };
@@ -105,8 +152,12 @@ export default function Chaos({ world, lanes, run, lit, from, onTrouble, onLeave
       if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
       if (e.key === " " && !(e.target as HTMLElement).closest("button, a, input")) setPace((p) => (p ? 0 : 0.5));
       else if (e.key.toLowerCase() === "r") earth.current?.reset();
-      else if (e.key.toLowerCase() === "f") setTool("fire");
-      else if (e.key.toLowerCase() === "c") setTool("clean");
+      else if (ARSENAL.some((w) => w.key === e.key.toLowerCase())) setTool(ARSENAL.find((w) => w.key === e.key.toLowerCase())!.id);
+      else if (e.key.startsWith("Arrow") && !(e.target as HTMLElement).closest("input")) {
+        earth.current?.grab(true);
+        earth.current?.turn(e.key === "ArrowLeft" ? 24 : e.key === "ArrowRight" ? -24 : 0, e.key === "ArrowUp" ? 24 : e.key === "ArrowDown" ? -24 : 0);
+        earth.current?.grab(false);
+      } else if (e.key === "Enter" && earth.current?.settled && !(e.target as HTMLElement).closest("button, a")) earth.current.click(innerWidth / 2, innerHeight / 2); // the middle of the view
       else return;
       e.preventDefault();
     };
@@ -114,9 +165,19 @@ export default function Chaos({ world, lanes, run, lit, from, onTrouble, onLeave
     return () => removeEventListener("keydown", press);
   }, [lit]);
 
+  const at = (e: React.PointerEvent): [number, number] => {
+    const box = e.currentTarget.getBoundingClientRect();
+    return [e.clientX - box.left, e.clientY - box.top];
+  };
   const n = run.oneMarkIs, b = panel?.bill, on = shown && !!panel?.settled;
   const tonnes = flat((b?.fuel ?? 0) * n), late = flat((b?.containerDays ?? 0) * n);
-  const rows = panel?.oil ? 4 : 9; // closures listed, leaving room for the oil
+  const rows = Math.max(2, (panel?.oil ? 4 : 9) - (panel?.loose.length ?? 0)); // closures listed, leaving room for the oil and the rest
+  const shut = new Map<string, { left: number; of: number; n: number }>(); // several hits on one place make one line
+  for (const c of panel?.shut ?? []) {
+    const name = typeof c.name === "string" ? c.name : nameOf(c.name), was = shut.get(name);
+    shut.set(name, was ? { ...(c.left > was.left ? c : was), n: was.n + 1 } : { left: c.left, of: c.of, n: 1 });
+  }
+  const chosen = ARSENAL.find((w) => w.id === tool)!;
   const count = (v = 0) => (v * n).toLocaleString("en-GB");
   return (
     <section className="chaos" data-lit={lit || undefined} data-shown={shown || undefined} data-on={on || undefined} data-tool={tool} aria-label="Chaos mode" inert={!lit}>
@@ -125,13 +186,15 @@ export default function Chaos({ world, lanes, run, lit, from, onTrouble, onLeave
           e.currentTarget.setPointerCapture(e.pointerId);
           down.current = { x: e.clientX, y: e.clientY, far: 0 };
           earth.current?.grab(true);
+          if (tool === "laser" && earth.current?.settled) earth.current.burn(...at(e));
         }}
         onPointerMove={(e) => {
           const d = down.current;
           if (!d) return;
           const dx = e.clientX - d.x, dy = e.clientY - d.y;
           d.far += Math.hypot(dx, dy);
-          if (d.far > 5) earth.current?.turn(dx, dy);
+          if (tool === "laser") earth.current?.burn(...at(e));
+          else if (d.far > 5) earth.current?.turn(dx, dy);
           d.x = e.clientX;
           d.y = e.clientY;
         }}
@@ -139,11 +202,10 @@ export default function Chaos({ world, lanes, run, lit, from, onTrouble, onLeave
           const d = down.current;
           down.current = null;
           earth.current?.grab(false);
-          if (!d || d.far > 5 || !earth.current?.settled) return;
-          const box = e.currentTarget.getBoundingClientRect();
-          earth.current.click(e.clientX - box.left, e.clientY - box.top);
+          earth.current?.burn(null);
+          if (d && d.far <= 5 && earth.current?.settled) earth.current.click(...at(e));
         }}
-        onPointerCancel={() => { down.current = null; earth.current?.grab(false); }} />
+        onPointerCancel={() => { down.current = null; earth.current?.grab(false); earth.current?.burn(null); }} />
 
       <div className="hud" inert={!on}>
         <header>
@@ -155,15 +217,22 @@ export default function Chaos({ world, lanes, run, lit, from, onTrouble, onLeave
 
         <div className="shut">
           {news && <p key={news.key} className="news" aria-live="polite">{news.text}</p>}
-          <h2>Closed water</h2>
-          {panel?.shut.length ? (
-            <ul>
-              {panel.shut.slice(0, rows).map((c) => (
-                <li key={c.id}><i style={{ width: `${(c.left / RULES.days) * 100}%` }} /><span>{nameOf(c.at)}</span><span>{Math.ceil(c.left)} days</span></li>
+          {!!panel?.loose.length && (
+            <ul className="loose" aria-label="Loose in the world">
+              {panel.loose.map((f) => (
+                <li key={f.id}><span>{f.name}</span><span>{f.state}{f.recall && <button type="button" onClick={() => earth.current?.forces.remove(f.id)}>Recall</button>}</span></li>
               ))}
             </ul>
-          ) : <p>All open. Hit a strait and watch the ships turn round.</p>}
-          {panel && panel.shut.length > rows && <p>And {panel.shut.length - rows} more.</p>}
+          )}
+          <h2>Closed water</h2>
+          {shut.size ? (
+            <ul>
+              {[...shut].slice(0, rows).map(([name, c]) => (
+                <li key={name}><i style={{ width: `${(c.left / c.of) * 100}%` }} /><span>{name}{c.n > 1 && ` ×${c.n}`}</span><span>{plural(Math.ceil(c.left), "day")}</span></li>
+              ))}
+            </ul>
+          ) : <p>{panel?.loose.length ? "Nothing with an end date." : "All open. Hit a strait and watch the ships turn round."}</p>}
+          {shut.size > rows && <p>And {shut.size - rows} more.</p>}
           {panel?.oil && (
             <div className="slick">
               <h2>Oil</h2>
@@ -200,20 +269,21 @@ export default function Chaos({ world, lanes, run, lit, from, onTrouble, onLeave
         </div>
 
         <footer>
-          <p><span>Day</span> <Drums quick text={String(Math.floor(panel?.day ?? 0) + 1).padStart(3, "0")} /></p>
-          <fieldset className="steps tools">
-            <legend className="unseen">What a click does</legend>
-            {([["Fire", "fire"], ["Clean up", "clean"]] as const).map(([name, v]) => (
-              <label key={v}><input type="radio" name="chaos-tool" checked={tool === v} onChange={() => setTool(v)} /><span>{name}</span></label>
-            ))}
-          </fieldset>
+          <div className="captions">
+          <ul className="key" aria-label={`Ships. Each dot is ${n}.`}>
+            {SHIPS.map((x) => <li key={x.key}><i style={{ background: x.colour }} />{x.plural}</li>)}
+            <li><svg viewBox="0 0 10 18" aria-hidden><path d="M5 0C8 5 8 9 8 18H2C2 9 2 5 5 0Z" /></svg>Warships</li>
+          </ul>
+          <p className="hint" aria-live="polite"><b>{chosen.name}.</b> {chosen.does}</p>
+          </div>
+          <p className="date"><span>Day</span> <Drums quick text={String(Math.floor(panel?.day ?? 0) + 1).padStart(3, "0")} /></p>
+          <Arsenal tool={tool} onTool={setTool} />
           <fieldset className="steps">
             <legend className="unseen">Speed</legend>
             {PACES.map(([name, v]) => (
               <label key={name}><input type="radio" name="chaos-pace" checked={pace === v} onChange={() => setPace(v)} /><span>{name}</span></label>
             ))}
           </fieldset>
-          <p className="hint">{tool === "fire" ? "Click to fire." : "Click near oil to send a crew."} Drag to turn. Scroll to zoom. Each dot is {n} ships.</p>
         </footer>
       </div>
       {working && (
