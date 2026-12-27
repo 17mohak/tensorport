@@ -28,7 +28,9 @@ Health check: `/api/health` says `"ready":true` about 10 seconds after starting.
 
 ## Rebuilding the prepared files
 
-After changing the engine or the data (about a minute and a half):
+With no engine running, the live map is only as fresh as these files, and it says which weeks they cover. PortWatch adds counts once a week, so to stay current refetch the data (see the README) and run this weekly. Update the fuel price and its date in `frontend/src/lib/money.ts` at the same time.
+
+Also run it after changing the engine. It takes about a minute and a half:
 
 ```sh
 cd backend

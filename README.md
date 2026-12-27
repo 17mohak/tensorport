@@ -63,7 +63,9 @@ cd frontend && npm test && npm run lint && npm run typecheck
 | Range | Nine runs with other seeds and settings; the range is the middle of them | `Study`, `Ensemble` |
 | Page | WebGL 2, no libraries. Globe and map are one sheet whose curvature goes from 1 to 0. The ring round the globe unrolls with it into a ruler of longitudes. A ship is a few legs along a track, so the graphics card works out every position and you can scrub freely | `frontend/src/lib` |
 
-The API: `GET /api/run?close=1,4&days=30&share=100&speed=0&seed=7`, `/api/range` with the same parameters, `/api/live`, `/api/health`.
+The API: `GET /api/run?close=1,4&days=30&share=100&speed=0&seed=7`, `/api/range` with the same parameters, `/api/today`, `/api/now`, `/api/live`, `/api/health`.
+
+The engine reads the counts every hour. When new ones appear it fits the voyages again, and an open page stops using its prepared files and asks for the new traffic.
 
 Refresh the data with `python tools/fetch_data.py raw`, `pdftotext raw/pub151.pdf raw/pub151.txt`, `python tools/build_data.py raw` (needs numpy and scipy), then `BuildSite` as described in [DEPLOY.md](DEPLOY.md).
 
@@ -72,10 +74,11 @@ Refresh the data with `python tools/fetch_data.py raw`, `pdftotext raw/pub151.pd
 - Ships on screen are simulated. There is no free worldwide feed of live ship positions, and this does not pretend to be one.
 - Many sets of voyages fit the same counts. This is one of them.
 - The ranges cover uncertain settings, not a wrong model. In 2024 the range for the Cape was 71 to 76, and the truth was 87.
-- One typical size stands for each ship type. Prices, ship size limits, port congestion and the weather's effect on speed are left out.
+- One typical size stands for each ship type. Ship size limits, port congestion and the weather's effect on speed are left out.
+- Money is an estimate. Fuel uses one dated price. The worth of a delay rests on a published study, a 2020 average for the goods in a container, and my own guess at how full ships are, so its range is wide. Both are worked through on the page, and the figures live in `frontend/src/lib/money.ts`.
 - Ships know when a closure you set will end.
 - Voyages that pass none of the 28 chokepoints are missing.
-- Closures start from January to October 2023 traffic, before the Red Sea attacks.
+- The live map is fitted to the last four weeks counted, which end about a week before today. Ships already keeping out of the Red Sea stay out when something else closes. The backtests were run without that rule and do not vouch for it.
 - Not for navigation.
 
 ## Credits
