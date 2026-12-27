@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" role="img" font-family="ui-sans-serif,-apple-system,Segoe UI,Helvetica,Arial,sans-serif"><title>Ships a day at six chokepoints before the 2024 Red Sea crisis, during it, and as the model predicted</title><rect width="1000" height="500" rx="10" fill="#000"/><rect x=".5" y=".5" width="999" height="499" rx="10" fill="none" stroke="#2b2b2b"/>
+<text x="36" y="48" fill="#fff" font-size="24" font-weight="700">The Red Sea, 2024: what the model said, and what happened</text>
+<g font-size="15" fill="#a6a6a6"><path d="M42 69l6 11h-12z" fill="none" stroke="#a6a6a6" stroke-width="1.5"/><text x="56" y="80">before</text><circle cx="126" cy="75" r="7" fill="#fff"/><text x="140" y="80">really</text><rect x="202" y="68" width="14" height="14" fill="#000" stroke="#fff" stroke-width="2"/><text x="224" y="80">model</text><text x="290" y="80">ships a day</text></g>
+<path d="M250.0 110V456" stroke="#232323"/><text x="250.0" y="480" fill="#7d7d7d" font-size="14" text-anchor="middle">0</text>
+<path d="M367.5 110V456" stroke="#232323"/><text x="367.5" y="480" fill="#7d7d7d" font-size="14" text-anchor="middle">50</text>
+<path d="M485.0 110V456" stroke="#232323"/><text x="485.0" y="480" fill="#7d7d7d" font-size="14" text-anchor="middle">100</text>
+<path d="M602.5 110V456" stroke="#232323"/><text x="602.5" y="480" fill="#7d7d7d" font-size="14" text-anchor="middle">150</text>
+<path d="M720.0 110V456" stroke="#232323"/><text x="720.0" y="480" fill="#7d7d7d" font-size="14" text-anchor="middle">200</text>
+<text x="36" y="138" fill="#fff" font-size="17" font-weight="600">Cape of Good Hope</text><text x="36" y="157" fill="#a6a6a6" font-size="13">Found 65% of the surge</text>
+<path d="M364.8 140H454.5" stroke="#fff" stroke-width="2"/><path d="M454.5 140H423.0" stroke="#8a8a8a" stroke-width="2" stroke-dasharray="2 5"/>
+<path d="M364.8 133l7 13h-14z" fill="#000" stroke="#a6a6a6" stroke-width="1.5"/><rect x="415.0" y="132" width="16" height="16" fill="#000" stroke="#fff" stroke-width="2"/><circle cx="454.5" cy="140" r="6.5" fill="#fff"/>
+<text x="474.5" y="145" fill="#c9c9c9" font-size="14">87 really, 74 model</text>
+<text x="36" y="196" fill="#fff" font-size="17" font-weight="600">Suez Canal</text><text x="36" y="215" fill="#a6a6a6" font-size="13">Close</text>
+<path d="M423.0 198H343.1" stroke="#fff" stroke-width="2"/><path d="M343.1 198H335.1" stroke="#8a8a8a" stroke-width="2" stroke-dasharray="2 5"/>
+<path d="M423.0 191l7 13h-14z" fill="#000" stroke="#a6a6a6" stroke-width="1.5"/><rect x="327.1" y="190" width="16" height="16" fill="#000" stroke="#fff" stroke-width="2"/><circle cx="343.1" cy="198" r="6.5" fill="#fff"/>
+<text x="443.0" y="203" fill="#c9c9c9" font-size="14">40 really, 36 model</text>
+<text x="36" y="254" fill="#fff" font-size="17" font-weight="600">Bab el-Mandeb</text><text x="36" y="273" fill="#a6a6a6" font-size="13">Told, not predicted</text>
+<path d="M425.3 256H326.4" stroke="#fff" stroke-width="2"/><path d="M326.4 256H327.5" stroke="#8a8a8a" stroke-width="2" stroke-dasharray="2 5"/>
+<path d="M425.3 249l7 13h-14z" fill="#000" stroke="#a6a6a6" stroke-width="1.5"/><rect x="319.5" y="248" width="16" height="16" fill="#000" stroke="#fff" stroke-width="2"/><circle cx="326.4" cy="256" r="6.5" fill="#fff"/>
+<text x="445.3" y="261" fill="#c9c9c9" font-size="14">33 really, 33 model</text>
+<text x="36" y="312" fill="#fff" font-size="17" font-weight="600">Gibraltar</text><text x="36" y="331" fill="#a6a6a6" font-size="13">Too small a fall</text>
+<path d="M593.6 314H563.2" stroke="#fff" stroke-width="2"/><path d="M563.2 314H580.1" stroke="#8a8a8a" stroke-width="2" stroke-dasharray="2 5"/>
+<path d="M593.6 307l7 13h-14z" fill="#000" stroke="#a6a6a6" stroke-width="1.5"/><rect x="572.1" y="306" width="16" height="16" fill="#000" stroke="#fff" stroke-width="2"/><circle cx="563.2" cy="314" r="6.5" fill="#fff"/>
+<text x="613.6" y="319" fill="#c9c9c9" font-size="14">133 really, 140 model</text>
+<text x="36" y="370" fill="#fff" font-size="17" font-weight="600">Sunda</text><text x="36" y="389" fill="#a6a6a6" font-size="13">Wrong: sent ships here</text>
+<path d="M320.6 372H325.8" stroke="#fff" stroke-width="2"/><path d="M325.8 372H355.1" stroke="#8a8a8a" stroke-width="2" stroke-dasharray="2 5"/>
+<path d="M320.6 365l7 13h-14z" fill="#000" stroke="#a6a6a6" stroke-width="1.5"/><rect x="347.1" y="364" width="16" height="16" fill="#000" stroke="#fff" stroke-width="2"/><circle cx="325.8" cy="372" r="6.5" fill="#fff"/>
+<text x="375.1" y="377" fill="#c9c9c9" font-size="14">32 really, 45 model</text>
+<text x="36" y="428" fill="#fff" font-size="17" font-weight="600">Malacca</text><text x="36" y="447" fill="#a6a6a6" font-size="13">Wrong: took them from here</text>
+<path d="M764.6 430H775.1" stroke="#fff" stroke-width="2"/><path d="M775.1 430H698.2" stroke="#8a8a8a" stroke-width="2" stroke-dasharray="2 5"/>
+<path d="M764.6 423l7 13h-14z" fill="#000" stroke="#a6a6a6" stroke-width="1.5"/><rect x="690.2" y="422" width="16" height="16" fill="#000" stroke="#fff" stroke-width="2"/><circle cx="775.1" cy="430" r="6.5" fill="#fff"/>
+<text x="795.1" y="435" fill="#c9c9c9" font-size="14">223 really, 191 model</text>
+</svg>
