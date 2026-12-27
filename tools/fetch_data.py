@@ -66,16 +66,22 @@ def main(out):
         "ports.json": lambda: every_row("PortWatch_ports_database"),
         **{k + ".json": (lambda w=w: mean_calls(*w)) for k, w in WINDOWS.items()},
     }
-    for name, job in jobs.items():
-        rows = job()
+    def table(name):
+        rows = jobs[name]()
         with open(os.path.join(out, name), "w", encoding="utf8") as f:
             json.dump(rows, f)
-        print(name, len(rows))
-    for name, url in FILES.items():
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        print(name, len(rows), flush=True)
+
+    def file(name):
+        req = urllib.request.Request(FILES[name], headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=120) as r, open(os.path.join(out, name), "wb") as f:
             f.write(r.read())
-        print(name)
+        print(name, flush=True)
+
+    with ThreadPoolExecutor(len(jobs) + len(FILES)) as pool:
+        work = [pool.submit(table, n) for n in jobs] + [pool.submit(file, n) for n in FILES]
+        for w in work:
+            w.result()
     print("Then: pdftotext pub151.pdf pub151.txt")
 
 

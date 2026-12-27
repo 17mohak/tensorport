@@ -84,7 +84,7 @@ public final class World {
         return Math.clamp(t, 0.01, 0.99);
     }
 
-    private static List<Chokepoint> chokepoints() throws IOException {
+    public static List<Chokepoint> chokepoints() throws IOException {
         List<Chokepoint> out = new ArrayList<>();
         for (String[] c : rows("chokepoints.csv")) {
             out.add(new Chokepoint(Integer.parseInt(c[0]), c[1], num(c[2]), num(c[3]),

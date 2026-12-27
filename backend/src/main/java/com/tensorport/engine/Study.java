@@ -85,7 +85,7 @@ public final class Study {
         double[] v = Arrays.stream(c).mapToDouble(f).toArray();
         double mid = v[0];
         Arrays.sort(v);
-        return new Span(mid, v[1], v[v.length - 2]);
+        return new Span(mid, Math.min(mid, v[1]), Math.max(mid, v[v.length - 2]));
     }
 
     /** One of the two real events, day by day. Each morning ships know last week's traffic and nothing later. */

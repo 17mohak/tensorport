@@ -3,6 +3,7 @@ package com.tensorport.engine;
 import java.util.Arrays;
 import java.util.List;
 import java.util.SplittableRandom;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /** The fitted flows, ready to be drawn from. */
 public final class Demand {
@@ -15,7 +16,7 @@ public final class Demand {
     public final List<Calibrator.Flow> flows;
     public final double perDay;
     private final double[] cumulative;
-    private final Track[] tracks;
+    private final AtomicReferenceArray<Track> tracks;
 
     public Demand(World world, RouteBook book, List<Calibrator.Flow> flows) {
         this.world = world;
@@ -25,7 +26,7 @@ public final class Demand {
         double s = 0;
         for (int i = 0; i < cumulative.length; i++) cumulative[i] = s += flows.get(i).perDay();
         perDay = s;
-        tracks = new Track[2 * flows.size()];
+        tracks = new AtomicReferenceArray<>(2 * flows.size());
     }
 
     Order[] draw(long seed, double from, double to) {
@@ -54,12 +55,16 @@ public final class Demand {
         return world.zones.get(o.reverse() ? pair(o).a() : pair(o).b());
     }
 
-    /** The usual track of this order; built once and shared. A race only builds the same track twice. */
+    /**
+     * The usual track of this order, built when first needed. Two runs may build it at once, but both then use the
+     * first one stored: run files tell tracks apart by identity, so a second copy would change the file.
+     */
     Track usual(Order o) {
         int k = 2 * o.flow() + (o.reverse() ? 1 : 0);
-        Track t = tracks[k];
-        if (t == null) t = tracks[k] = along(o, pair(o).routes()[flows.get(o.flow()).route()]);
-        return t;
+        Track t = tracks.get(k);
+        if (t != null) return t;
+        tracks.compareAndSet(k, null, along(o, pair(o).routes()[flows.get(o.flow()).route()]));
+        return tracks.get(k);
     }
 
     /** Book routes are stored from zone b to zone a, so an order from a to b sails them back to front. */

@@ -1,6 +1,7 @@
 package com.tensorport.cli;
 
 import com.tensorport.engine.*;
+import com.tensorport.web.Engine;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -16,7 +17,9 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Writes the files the page needs to work with no server: lanes, history, backtests and the common scenarios.
  *
- * <pre>java -cp ... com.tensorport.cli.BuildSite ../frontend/public/data</pre>
+ * <pre>java -cp ... com.tensorport.cli.BuildSite ../frontend/public/data [all | fast]</pre>
+ *
+ * "fast" leaves out the backtests and prepared closures, which take about a minute.
  */
 public final class BuildSite {
 
@@ -30,10 +33,15 @@ public final class BuildSite {
         Model model = new Model(World.load(), THREADS);
         lanes(model.world.net, out.resolve("lanes.bin"));
         json(out.resolve("world.json"), world(model.world));
-        json(out.resolve("backtest.json"), Map.of(
-                "redSea", Backtest.run(model, Backtest.RED_SEA, false, THREADS),
-                "redSeaTotal", Backtest.run(model, Backtest.RED_SEA, true, THREADS),
-                "hormuz", Backtest.run(model, Backtest.HORMUZ, false, THREADS)));
+        Files.write(out.resolve("live.json"), World.class.getResourceAsStream("/data/live.json").readAllBytes());
+        Scenario calm = new Scenario(List.of(), 60, 0, 7);
+        save(out, "normal", RunFile.write(model.world, Study.run(model, Model.Era.BEFORE_RED_SEA, calm, THREADS), null));
+        if (args.length > 1 && args[1].equals("fast")) return;
+        Map<String, Object> tests = new LinkedHashMap<>();
+        tests.put("redSea", Backtest.run(model, Backtest.RED_SEA, false, THREADS));
+        tests.put("redSeaTotal", Backtest.run(model, Backtest.RED_SEA, true, THREADS));
+        tests.put("hormuz", Backtest.run(model, Backtest.HORMUZ, false, THREADS));
+        json(out.resolve("backtest.json"), tests);
 
         List<String> ready = new ArrayList<>();
         Model.Era now = Model.Era.BEFORE_RED_SEA;
@@ -53,8 +61,9 @@ public final class BuildSite {
     }
 
     private static void save(Path out, String key, byte[] file) throws IOException {
-        Files.write(out.resolve("runs/" + key + ".bin"), file);
-        System.out.println(key + " " + file.length / 1024 + " KB");
+        byte[] z = Engine.gzip(file); // zipped here because hosts do not compress unknown types
+        Files.write(out.resolve("runs/" + key + ".bin"), z);
+        System.out.println(key + " " + z.length / 1024 + " KB");
     }
 
     private static void json(Path to, Object value) throws IOException {

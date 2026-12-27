@@ -124,7 +124,7 @@ public final class RunFile {
         h.put("day0", o.day0() == null ? null : o.day0().toString());
         h.put("oneMarkIs", every);
         Study.Cost c = o.cost();
-        h.put("cost", Map.of("nm", c.nm(), "shipDays", c.shipDays(), "fuel", c.fuel(), "co2", c.co2(),
+        h.put("cost", ordered("nm", c.nm(), "shipDays", c.shipDays(), "fuel", c.fuel(), "co2", c.co2(),
                 "diverted", c.diverted(), "waited", c.waited(), "cancelled", c.cancelled()));
         h.put("range", range);
         h.put("normal", daily(o.normal()));
@@ -158,9 +158,16 @@ public final class RunFile {
             case "u16", "i16" -> 2;
             default -> 4;
         };
-        columns.add(Map.of("name", name, "type", type, "at", offset, "length", b.capacity() / size));
+        columns.add(ordered("name", name, "type", type, "at", offset, "length", b.capacity() / size));
         data.add(padded);
         offset += padded.length;
+    }
+
+    /** Like Map.of, whose order changes from one Java process to the next and would change the bytes. */
+    private static Map<String, Object> ordered(Object... pairs) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) m.put((String) pairs[i], pairs[i + 1]);
+        return m;
     }
 
     private static ByteBuffer floats(float[] v) {
