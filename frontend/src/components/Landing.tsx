@@ -61,10 +61,11 @@ export function Proof({ facts, onEnter }: { facts: Facts; onEnter: () => void })
       <div className="end">
         <button type="button" className="solid big" onClick={onEnter}>Open the live map</button>
         <a href="https://github.com/17mohak/tensorport">Read the code</a>
+        <a href="/story/">How it was built</a>
       </div>
       <p className="credits">
         Counts: <a href="https://portwatch.imf.org">IMF PortWatch</a>. Lanes: <a href="https://github.com/eurostat/searoute">Eurostat SeaRoute</a>. Coast: <a href="https://www.naturalearthdata.com">Natural Earth</a>.
-        Ships are simulated. Not for navigation.
+        Ships are simulated. Not for navigation. Made by <a href="https://mohak.codes">Mohak Mandwani</a>.
       </p>
     </section>
   );

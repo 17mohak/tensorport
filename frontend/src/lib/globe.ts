@@ -203,13 +203,13 @@ export class Globe {
     const k = u >= 1 ? this.k : this.stayRound ? 1 : 1 - ease(part(u, 0.44, 1));
     // live mode sits above the timeline and, when flat, between the side columns; phones have the whole box
     const foot = wide ? (h > 780 ? 226 : 190) : 0, room = h - foot, ring = RING.outer + 0.02;
-    const globe = wide ? Math.min(w * 0.3, (room - 20) / 2 / ring) : Math.min(w * 0.42, (h * 0.44) / ring);
-    const map = wide ? Math.min((w - 400) / (2 * Math.PI), (room - 84) / Math.PI) : Math.max(w / (2 * Math.PI), (h * 0.62) / Math.PI);
+    const globe = wide ? Math.min(w * 0.3, (room - 20) / 2 / ring) : Math.min(w * 0.42, (h * 0.42) / ring);
+    const map = wide ? Math.min((w - 400) / (2 * Math.PI), (room - 84) / Math.PI) : Math.max(w / (2 * Math.PI), (h * 0.74) / Math.PI);
     const landing = wide ? Math.max(h, 700) * 0.42 : Math.min(w * 0.47, h * 0.4);
     // interpolate in the log so the size changes at an even rate, and push in a little on the way
     const live = mix(Math.log(map), Math.log(globe), k), push = 1 + 0.22 * Math.sin(Math.PI * part(u, 0, 0.66)) ** 2;
     const scale = Math.exp(mix(live, Math.log(landing), away)) * push * this.zoom;
-    const liveY = wide ? -foot / 2 + 10 * (1 - k) : h * 0.02;
+    const liveY = wide ? -foot / 2 + 10 * (1 - k) : h * mix(0.07, 0.04, k); // below the two lines of links
     return {
       k, scale, width: w, height: h, lon: this.lon, lat: u >= 1 ? this.lat : mix(MAP_LAT, LANDING_LAT, k),
       shiftX: (w / 2) * away, shiftY: mix(liveY, wide ? -40 : h * 0.04, away), turn: (Math.PI / 2) * away,

@@ -17,6 +17,7 @@ import { tooSmall } from "./RedSwitch";
 import { ShipCard } from "./ShipCard";
 import { Legend } from "./Legend";
 import { Timeline } from "./Timeline";
+import { Tour, type Step } from "./Tour";
 import { burnSums, Today } from "./Today";
 import { Workings } from "./Workings";
 
@@ -31,6 +32,9 @@ const FACING = 30; // the longitude live mode opens on, with Africa in the middl
 type Statics = Awaited<ReturnType<typeof loadStatics>>;
 
 const FIRST: Ask = { close: [1], days: 30, share: 100, speed: 0, seed: 7 };
+
+const TOURED = "tensorport-toured";
+const toured = () => { try { return localStorage.getItem(TOURED) !== null; } catch { return false; } };
 
 /** Chokepoints labelled at all times on a wide screen; the rest are named on hover. */
 const NAMED = new Set([1, 2, 4, 5, 6, 7, 8]);
@@ -75,6 +79,9 @@ export function Simulator({ facts }: { facts: Facts }) {
   const [leg, setLeg] = useState<{ key: string; ship: number } | null>(null);
   const [copied, setCopied] = useState(false);
   const wanted = useRef(0);
+  /** The short tour, offered the first time someone comes in from the landing page. */
+  const [tour, setTour] = useState<Step>(0);
+  const offer = useRef(false);
   /** Ordinary traffic, for chaos mode, from when the key is turned. */
   const [armed, setArmed] = useState<Run | null>(null);
   const [fuse, setFuse] = useState<string | null>(null);
@@ -93,7 +100,11 @@ export function Simulator({ facts }: { facts: Facts }) {
   const place = useCallback((frame: Frame) => {
     const { view, time, dive } = frame;
     bezel.current?.update(frame);
-    if (stageNow.current === "diving" && dive >= PANELS_AT) moveTo("live");
+    if (stageNow.current === "diving" && dive >= PANELS_AT) {
+      moveTo("live");
+      if (offer.current) setTour(1);
+      offer.current = false;
+    }
     if (stageNow.current === "leaving" && dive <= 0.3) moveTo("landing");
     const put = (el: HTMLElement | null | undefined, lon: number, lat: number) => {
       if (!el) return;
@@ -225,6 +236,7 @@ export function Simulator({ facts }: { facts: Facts }) {
   const enter = useCallback(() => {
     if (!globe.current || stageNow.current !== "landing") return;
     history.pushState(null, "", "?view=map");
+    offer.current = !toured();
     const dive = () => {
       if (stageNow.current !== "landing") return;
       moveTo("diving");
@@ -316,6 +328,11 @@ export function Simulator({ facts }: { facts: Facts }) {
     go({ kind: "ask", ask: statics && close.length > 1 && !canRun(next, statics.ready) ? { ...FIRST, days: now.days, close: [gate] } : next });
   }, [ask, go, statics]);
 
+  const endTour = useCallback(() => {
+    setTour(0);
+    try { localStorage.setItem(TOURED, "1"); } catch { /* private window: it is simply offered again */ }
+  }, []);
+
   const can = useCallback((a: Ask) => !!statics && canRun(a, statics.ready), [statics]);
 
   const togglePlay = useCallback(() => {
@@ -336,13 +353,16 @@ export function Simulator({ facts }: { facts: Facts }) {
       else if (e.key.toLowerCase() === "m") unroll(!g.flat);
       else if (e.key === "+" || e.key === "=") g.zoomBy(1.25);
       else if (e.key === "-") g.zoomBy(0.8);
-      else if (e.key === "Escape") setLeg(null);
+      else if (e.key === "Escape") {
+        setLeg(null);
+        endTour();
+      }
       else return;
       e.preventDefault();
     };
     addEventListener("keydown", press);
     return () => removeEventListener("keydown", press);
-  }, [seek, togglePlay, unroll]);
+  }, [endTour, seek, togglePlay, unroll]);
 
   // dragging, pinching and picking a ship
   const fingers = useRef(new Map<number, { x: number; y: number }>());
@@ -416,7 +436,7 @@ export function Simulator({ facts }: { facts: Facts }) {
 
   return (
     <>
-    <main className="app" data-stage={stage}>
+    <main className="app" data-stage={stage} data-tour={(inLive && tour) || undefined}>
       <header className="top">
         <Link className="name" href="/" onClick={(e) => {
           if (e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -427,7 +447,9 @@ export function Simulator({ facts }: { facts: Facts }) {
         }}>TensorPort</Link>
         <nav aria-label="Pages">
           <a href="/model/">How wrong is it?</a>
+          <a className="more" href="/story/">How it was built</a>
           <a className="code" href="https://github.com/17mohak/tensorport">Read the code</a>
+          <a className="more by" href="https://mohak.codes">By Mohak Mandwani</a>
         </nav>
         <nav className="tools" aria-label="View" inert={!inLive}>
           <button type="button" onClick={share}>{copied ? "Link copied" : "Copy link"}</button>
@@ -471,7 +493,9 @@ export function Simulator({ facts }: { facts: Facts }) {
       {inLive && <h1 className="unseen">Live map</h1>}
       <div className="panels" inert={!inLive}>
       <Controls world={statics?.world ?? null} live={live} target={target} run={run} busy={busy} trouble={trouble} hover={hover}
-        onToggle={toggle} onTarget={go} first={FIRST} can={can} />
+        onToggle={toggle} onTarget={go} first={FIRST} can={can} onTour={() => setTour(1)} />
+      {inLive && <Tour step={tour} run={run} busy={busy} onNext={setTour} onEnd={endTour}
+        onClose={() => { setTour(2); go({ kind: "ask", ask: FIRST }); }} />}
       {run?.closed.length
         ? <Figures run={run} range={shownRange} moves={moves} watch={watch} onWatch={(gate) => setWatched({ key: run.key, gate })} onWorkings={() => setWorking(true)} />
         : <Today now={now} live={live} world={statics?.world ?? null} onWorkings={() => setWorking(true)} />}

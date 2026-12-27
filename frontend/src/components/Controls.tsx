@@ -5,10 +5,10 @@ import { Dial } from "./Dial";
 
 type Props = {
   world: World | null; live: Live | null; target: Target; run: Run | null; busy: boolean; trouble: string | null;
-  hover: number | null; first: Ask; can: (ask: Ask) => boolean; onToggle: (gate: number) => void; onTarget: (t: Target) => void;
+  hover: number | null; first: Ask; can: (ask: Ask) => boolean; onTour: () => void; onToggle: (gate: number) => void; onTarget: (t: Target) => void;
 };
 
-export function Controls({ world, live, target, run, busy, trouble, hover, first, can, onToggle, onTarget }: Props) {
+export function Controls({ world, live, target, run, busy, trouble, hover, first, can, onTour, onToggle, onTarget }: Props) {
   const ask = target.kind === "ask" ? target.ask : null;
   const set = (part: Partial<Ask>) => ask && onTarget({ kind: "ask", ask: { ...ask, ...part } });
   const offer = (part: Partial<Ask>) => !!ask && can({ ...ask, ...part });
@@ -83,6 +83,7 @@ export function Controls({ world, live, target, run, busy, trouble, hover, first
                 {id === "red-sea" ? "Replay the Red Sea, 2023–24" : "Replay Hormuz, 2026"}
               </button>
             ))}
+            {target.kind === "normal" && <button type="button" onClick={onTour}>Show me round</button>}
             {target.kind !== "normal" && <button type="button" onClick={() => onTarget({ kind: "normal" })}>Back to today</button>}
           </div>
         </>
