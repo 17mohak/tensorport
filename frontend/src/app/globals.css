@@ -47,6 +47,7 @@ h1, h2, h3 { font: inherit; }
 .top nav button:not(.solid) { text-decoration: underline; text-decoration-color: #555; text-underline-offset: 3px; }
 .top nav button:not(.solid):hover { text-decoration-color: #fff; }
 
+@media (max-width: 1100px) { .top .by { display: none; } }
 .solid { background: #fff; color: #000; padding: 8px 14px; font-weight: 700; border-radius: 3px; transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background 140ms; }
 .solid:hover { background: #cfcfcf; }
 .solid:active { transform: translateY(1px); }

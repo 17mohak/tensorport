@@ -31,7 +31,7 @@ Other checks:
 - **Fit to normal traffic:** 0.9% total error over 2,080 transits a day.
 - **Hidden chokepoints:** leave one chokepoint out and predict it from the other 27, and the median error is about 40%. Suez comes out at 80 against 74, the Cape at 25 against 49.
 
-The page `/model` shows the misses in full.
+The page `/model` shows the misses in full, and `/story` tells how it was built.
 
 ## Run it
 
@@ -44,7 +44,7 @@ cd frontend && npm install && npm run dev # the page, on http://localhost:3000
 
 Or, with Docker: `docker compose up --build`, then open http://localhost:3000.
 
-The page also works with no engine. Eight closures, both replays and the live data's last copy are saved as files. The engine is needed only for other combinations.
+The page also works with no engine. Eight closures, both replays and the live data's last copy are saved as files, and it only offers what it has. The public build prepares all 140: every chokepoint, for each of five lengths. A weekly job makes it with the newest counts (`.github/workflows/publish.yml`, explained in [DEPLOY.md](DEPLOY.md)). The engine is needed only to close several at once, partly, or with faster ships.
 
 Tests:
 
@@ -67,7 +67,7 @@ The API: `GET /api/run?close=1,4&days=30&share=100&speed=0&seed=7`, `/api/range`
 
 The engine reads the counts every hour. When new ones appear it fits the voyages again, and an open page stops using its prepared files and asks for the new traffic.
 
-Refresh the data with `python tools/fetch_data.py raw`, `pdftotext raw/pub151.pdf raw/pub151.txt`, `python tools/build_data.py raw` (needs numpy and scipy), then `BuildSite` as described in [DEPLOY.md](DEPLOY.md).
+For newer counts alone, run `python tools/refresh.py` (standard library only). To rebuild all the data, use `python tools/fetch_data.py raw`, `pdftotext raw/pub151.pdf raw/pub151.txt`, `python tools/build_data.py raw` (needs numpy and scipy), then `BuildSite` as described in [DEPLOY.md](DEPLOY.md).
 
 ### Chaos mode
 

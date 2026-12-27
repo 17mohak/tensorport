@@ -42,7 +42,7 @@ export default function StoryPage() {
       </p>
       <p>
         On Hormuz in 2026 it did worse than a guess that nothing would change. It assumed that cargo which could not leave the Gulf was gone. In reality the
-        ships went and found other work. That is a flaw in the idea, not in a setting, so it is <Link href="/model/">published with the rest</Link> instead of
+        ships went and found other work. That is a flaw in the idea, not in a setting, so it is <a href="/model/">published with the rest</a> instead of
         tuned away.
       </p>
 
