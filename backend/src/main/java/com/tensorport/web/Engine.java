@@ -94,6 +94,14 @@ public class Engine {
         });
     }
 
+    /** Sixty days of today's traffic with nothing closed. */
+    public byte[] today() {
+        return once(runs, "today", () -> {
+            Model m = now().model();
+            return gzip(RunFile.write(m.world, Study.run(m, m.now(), Study.CALM, threads), null));
+        });
+    }
+
     public Study.Range range(Ask ask) {
         return once(ranges, ask.key(), () -> {
             Model m = now().model();

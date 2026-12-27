@@ -34,8 +34,7 @@ public final class BuildSite {
         lanes(model.world.net, out.resolve("lanes.bin"));
         json(out.resolve("world.json"), world(model.world));
         Files.write(out.resolve("live.json"), World.class.getResourceAsStream("/data/live.json").readAllBytes());
-        Scenario calm = new Scenario(List.of(), 60, 0, 7);
-        save(out, "normal", RunFile.write(model.world, Study.run(model, model.now(), calm, THREADS), null));
+        save(out, "normal", RunFile.write(model.world, Study.run(model, model.now(), Study.CALM, THREADS), null));
         json(out.resolve("now.json"), NowFacts.of(model));
         if (args.length > 1 && args[1].equals("fast")) return;
         Map<String, Object> tests = new LinkedHashMap<>();

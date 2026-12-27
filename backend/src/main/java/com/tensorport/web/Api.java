@@ -52,6 +52,13 @@ public class Api {
         return engine.range(check(close, days, share, speed, seed));
     }
 
+    /** Today's traffic with nothing closed, as a run file. */
+    @GetMapping("/today")
+    public ResponseEntity<byte[]> today() {
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .cacheControl(CacheControl.maxAge(java.time.Duration.ofHours(1)).cachePublic()).body(engine.today());
+    }
+
     /** What the voyages are fitted to, and what today's detours round the Red Sea cost. */
     @GetMapping("/now")
     public NowFacts now() {

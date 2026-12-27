@@ -56,7 +56,7 @@ public class Live {
     private static final String DISRUPTIONS = "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/portwatch_disruptions_database/FeatureServer/0/query";
     /** PortWatch's event numbers for the chokepoint disruptions shown on the page. */
     private static final java.util.Map<Integer, InForce> KNOWN = java.util.Map.of(
-            1000001, new InForce(4, "Red Sea", ""), 10000004, new InForce(6, "Strait of Hormuz", ""));
+            1000000, new InForce(4, "Red Sea", ""), 10000004, new InForce(6, "Strait of Hormuz", ""));
     /** PortWatch revises recent days, so the last weeks are read again each time. */
     private static final int DAYS_AGAIN = 35;
     private static final String GDACS = "https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?eventlist=TC";

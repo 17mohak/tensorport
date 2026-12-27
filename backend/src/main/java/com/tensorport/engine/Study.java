@@ -14,6 +14,8 @@ public final class Study {
     /** Days shown after reopening, long enough for queues to clear. */
     public static final int TAIL = 30;
     public static final int DRAWS = 9;
+    /** Nothing closed. */
+    public static final Scenario CALM = new Scenario(List.of(), 60, 0, 7);
 
     /** Totals over the whole timeline for ships that still sailed. */
     public record Cost(double nm, double shipDays, double fuel, double[] daysByType, int diverted, int waited, int cancelled) {
