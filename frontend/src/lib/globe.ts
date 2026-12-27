@@ -237,6 +237,7 @@ export class Globe {
     this.canvas.width = Math.round(this.width * dpr);
     this.canvas.height = Math.round(this.height * dpr);
     this.dirty = true;
+    if (this.frame && !this.asleep) this.paint(); // a resized canvas is blank, and would be shown so until the next frame
   }
 
   view(): View {

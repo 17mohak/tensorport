@@ -52,7 +52,9 @@ test("oil blackens the coast, shuts lanes, and lets them open again", () => {
   assert.ok(oil.shore > 50, `${oil.shore} miles of coast`);
   run(70);
   assert.ok(oil.shut < early / 4, `${oil.shut} of ${early} still shut`);
-  assert.ok(oil.shore > 0, "a black coast stays black");
+  assert.ok(oil.shore > 0 && oil.black < oil.shore, "tar wears off, but the count of what was reached stands");
+  run(150);
+  assert.deepEqual([oil.count, oil.black, oil.area, oil.showing, oil.coast.some((v) => v > 0)], [0, 0, 0, false, false], "in the end nothing is left");
 });
 
 test("no ship sails into an oiled lane, and the books stay straight", () => {
@@ -94,6 +96,9 @@ test("a crew sails to the oil, rings it, and keeps it off the coast", () => {
   assert.equal(oil.send(toEarth(-150, 0)), "no oil");
   run(10);
   assert.equal(oil.crews.length, 0, "the crew goes home");
+  let near = 0;
+  for (let i = 0; i < oil.count; i++) if (Math.hypot(oil.lon[i] + 10.3, oil.lat[i] - 43.4) < 1) near++;
+  assert.ok(near < 3, `${near} drops left where the crew worked`);
   start();
   tankers(-30, 30, 3);
   tankers(60, -10, 9);

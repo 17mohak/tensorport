@@ -49,8 +49,14 @@ export class Oil {
   coastChanged = true;
   /** How thick the oil is, for drawing. */
   readonly film = new Uint8Array(W * H);
-  /** Nautical miles of blackened coast, square nautical miles of oiled sea, and oil taken out of the water as a share. */
+  /** Squares of coast with any tar on them. */
+  private stained: number[] = [];
+  private nextWeather = 0;
+  /** Told when a crew has finished a patch. */
+  onClean: (at: V3) => void = () => {};
+  /** Nautical miles of coast ever blackened and still black, square nautical miles of oiled sea, and drops spilled and skimmed. */
   shore = 0;
+  black = 0;
   area = 0;
   spilled = 0;
   skimmed = 0;
@@ -86,11 +92,12 @@ export class Oil {
   }
 
   clear() {
-    this.count = this.shore = this.area = this.spilled = this.skimmed = this.nextLook = 0;
+    this.count = this.shore = this.black = this.nextWeather = this.area = this.spilled = this.skimmed = this.nextLook = 0;
     this.crews.length = 0;
     this.coast.fill(0);
     this.reached.fill(0);
     this.film.fill(0);
+    this.stained = [];
     this.coastChanged = true;
     this.lanes = new Set();
     this.held = false;
@@ -99,6 +106,11 @@ export class Oil {
   /** Looks at the lanes again at once. */
   lookSoon() {
     this.nextLook = 0;
+  }
+
+  /** Whether there is still anything to see or do about it. */
+  get showing() {
+    return this.count > 0 || this.black > 0 || this.crews.length > 0;
   }
 
   /** Nautical miles of sea lane shut by oil. */
@@ -164,11 +176,13 @@ export class Oil {
 
   private beach(lon: number, lat: number) {
     const c = cell(lon, lat), wide = Math.max(0.1, Math.cos(lat * RAD));
-    if (!this.reached[c]) this.shore += (15 * (1 + wide)) / 2; // a quarter of a degree, whichever way the shore runs
-    this.reached[c] = 1;
+    if (!this.reached[c]) this.shore += miles(c);
+    if (this.reached[c] !== 1) this.black += miles(c);
+    this.reached[c] = 1; // 2 once it has been clean again
     const row = Math.floor(c / W), reach = Math.min(10, Math.ceil(2 / wide));
     for (let j = Math.max(0, row - 2); j <= Math.min(H - 1, row + 2); j++) for (let i = -reach; i <= reach; i++) {
       const at = j * W + (((c % W) + i + W) % W);
+      if (!this.coast[at]) this.stained.push(at);
       this.coast[at] = Math.min(255, this.coast[at] + 90 * Math.exp(-((j - row) ** 2 + (i * wide) ** 2) / 1.8));
     }
     this.coastChanged = true;
@@ -176,12 +190,34 @@ export class Oil {
 
   /** Moves the oil and the crews on, and tells ships which lanes it shuts. */
   step(days: number) {
-    if (!this.count && !this.crews.length && !this.lanes.size && !this.also?.busy && !this.held) return;
+    this.weather();
+    if (!this.count && !this.crews.length && !this.lanes.size && !this.also?.busy && !this.held) {
+      this.area = 0;
+      return;
+    }
     for (let left = days; left > 0; left -= 0.25) this.drift(Math.min(0.25, left));
     this.work(days);
     if (this.fleet.now < this.nextLook) return;
     this.nextLook = this.fleet.now + OIL.look;
     this.look();
+  }
+
+  /** Tar wears off a coast in about three months, and within days where a crew is at work. */
+  private weather() {
+    if (this.fleet.now < this.nextWeather || !this.stained.length) return;
+    this.nextWeather = this.fleet.now + 1;
+    const booms = this.crews.filter((c) => c.since !== null).map((c) => toDegrees(c.at));
+    this.stained = this.stained.filter((c) => {
+      const [lon, lat] = middleOf(c);
+      const v = this.coast[c] = Math.max(0, booms.some((b) => within(b, lon, lat, (2 * OIL.boom) / 60)) ? this.coast[c] * 0.72 - 4 : this.coast[c] - 3);
+      if (v < 60 && this.reached[c] === 1) {
+        this.reached[c] = 2;
+        this.black = Math.max(0, this.black - miles(c));
+      }
+      return v > 0;
+    });
+    if (!this.stained.length) this.black = 0;
+    this.coastChanged = true;
   }
 
   private drift(days: number) {
@@ -270,8 +306,23 @@ export class Oil {
         c.at = middle;
         c.since = this.fleet.now;
         if (drops < 3) this.crews.splice(i, 1);
-      } else if (this.fleet.now - c.since > OIL.stay || this.near(c.at, OIL.boom).drops < 3) this.crews.splice(i, 1);
+      } else if (this.fleet.now - c.since > OIL.stay || this.near(c.at, OIL.boom).drops < 3) {
+        this.mop(c.at);
+        this.crews.splice(i, 1);
+        this.onClean(c.at);
+      }
     }
+  }
+
+  /** The last of it: nothing is left inside the boom, or thick on the shore beside it, when a crew goes home. */
+  private mop(at: V3) {
+    const b = toDegrees(at);
+    for (let i = this.count - 1; i >= 0; i--) if (within(b, this.lon[i], this.lat[i], OIL.boom / 60)) {
+      this.take(i);
+      this.skimmed++;
+    }
+    for (const c of this.stained) if (within(b, ...middleOf(c), (2 * OIL.boom) / 60)) this.coast[c] = Math.min(this.coast[c], 40);
+    this.nextWeather = 0;
   }
 
   /** Finds the lanes that oil lies thick on, and passes them on with any others. A shut lane opens only once it is well clear, so lanes do not flicker. */
@@ -279,6 +330,13 @@ export class Oil {
     const { thick, cells, first } = this;
     thick.fill(0);
     for (let i = 0; i < this.count; i++) thick[square(this.lon[i], this.lat[i])]++;
+    // a film too thin to matter breaks up in days, instead of leaving freckles on the sea for months
+    for (let i = this.count - 1; i >= 0; i--) {
+      const c = square(this.lon[i], this.lat[i]);
+      if (thick[c] > 1 || this.random() > 0.2) continue;
+      thick[c] = 0;
+      this.take(i);
+    }
     this.area = 0;
     for (let c = 0; c < thick.length; c++) {
       if (!thick[c]) continue;
@@ -313,7 +371,7 @@ export class Oil {
         if (row < 0 || row >= H) continue;
         const dy = row + 0.5 - y;
         for (let i = -reach; i <= reach; i++) {
-          const dx = (i0 + i + 0.5 - x) * wide, k = 46 * Math.exp(-(dx * dx + dy * dy) / 1.9), at = row * W + ((i0 + i + W) % W);
+          const dx = (i0 + i + 0.5 - x) * wide, k = 24 * Math.exp(-(dx * dx + dy * dy) / 1.9), at = row * W + ((i0 + i + W) % W);
           film[at] = Math.min(255, film[at] + k);
         }
       }
@@ -322,6 +380,9 @@ export class Oil {
 }
 
 const turn = (lon: number) => (lon >= 180 ? lon - 360 : lon < -180 ? lon + 360 : lon);
+/** Coast in one square of the quarter-degree grid, whichever way the shore runs. */
+const miles = (c: number) => (15 * (1 + Math.max(0.1, Math.cos((90 - (Math.floor(c / W) + 0.5) / 4) * RAD)))) / 2;
+const middleOf = (c: number): [number, number] => [((c % W) + 0.5) / 4 - 180, 90 - (Math.floor(c / W) + 0.5) / 4];
 const cell = (lon: number, lat: number) => Math.max(0, Math.min(H - 1, Math.floor((90 - lat) * 4))) * W + (Math.floor((lon + 180) * 4) % W);
 const square = (lon: number, lat: number) => Math.max(0, Math.min(359, Math.floor((90 - lat) * 2))) * 720 + (Math.floor((lon + 180) * 2) % 720);
 function within(b: [number, number], lon: number, lat: number, degrees: number): boolean {

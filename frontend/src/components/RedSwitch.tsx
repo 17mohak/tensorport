@@ -59,8 +59,11 @@ export function RedSwitch({ onArm, onFire, trouble }: Props) {
           onClick={(e) => e.detail === 0 && step === 2 && !trouble && fire() /* a screen reader can press but not hold */}>
           <svg viewBox="0 0 44 44" aria-hidden><circle cx="22" cy="22" r="20" pathLength={1} /></svg>
         </button>
-        <button type="button" className="cover" onPointerEnter={(e) => e.pointerType === "mouse" && !step && setAsked((n) => n + 1)}
-          aria-expanded={step > 0} aria-label={step ? "Close the red cover" : "Lift the red cover"} onClick={() => { sound.wake(); sound.play("cover"); setStep(step ? 0 : 1); }}>
+        <button type="button" className="cover" onPointerEnter={(e) => {
+            void sound.ready().catch(() => {}); // a hand is on it
+            if (e.pointerType === "mouse" && !step) setAsked((n) => n + 1);
+          }} onFocus={() => void sound.ready().catch(() => {})}
+          aria-expanded={step > 0} aria-label={step ? "Close the red cover" : "Lift the red cover"} onClick={() => { sound.wake(); sound.play(step ? "shut" : "cover"); setStep(step ? 0 : 1); }}>
           <span className="front" /><span className="lip" />
         </button>
       </div>
