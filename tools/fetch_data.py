@@ -21,23 +21,29 @@ WINDOWS = {"calls_2023": ("2023-01-01", "2023-10-31"), "calls_2025": ("2025-03-0
 def query(service, **params):
     body = {"where": "1=1", "outFields": "*", "returnGeometry": "false", "f": "json", **params}
     data = urllib.parse.urlencode(body).encode()
-    error = None
-    for attempt in range(5):
+    error, tries, busy = None, 0, 0
+    while tries < 5 and busy < 12:
         try:
             with urllib.request.urlopen(PORTWATCH + service + "/FeatureServer/0/query", data, timeout=60) as r:
                 out = json.load(r)
-            if "error" in out:
-                raise RuntimeError(out["error"])
-            return out
-        except Exception as e:  # network hiccups and ArcGIS throttling both land here
-            error = e
-            time.sleep(1 + attempt)
+            if "error" not in out:
+                return out
+            error, code = RuntimeError(out["error"]), out["error"].get("code")
+        except Exception as e:  # a network hiccup, or the same refusal sent as an HTTP status
+            error, code = e, getattr(e, "code", None)
+        if code == 429:  # everyone's requests share one allowance, counted by the minute
+            busy += 1
+            print("PortWatch is busy, waiting a minute", flush=True)
+            time.sleep(62)
+            continue
+        tries += 1
+        time.sleep(tries)
     raise error
 
 
-def every_row(service, **params):
+def every_row(service, at_once=6, **params):
     total = query(service, returnCountOnly="true", **params)["count"]
-    with ThreadPoolExecutor(6) as pool:
+    with ThreadPoolExecutor(at_once) as pool:
         pages = pool.map(lambda o: query(service, resultOffset=o, resultRecordCount=1000,
                                          orderByFields="ObjectId", **params)["features"], range(0, total, 1000))
         rows = [f["attributes"] for page in pages for f in page]

@@ -41,7 +41,8 @@ def transits():
         held = {(r[0], int(r[1])): [int(v) for v in r[2:]] for r in list(csv.reader(f))[1:]}
     before = max(d for d, _ in held)
     since = dt.date.fromisoformat(before) - dt.timedelta(days=AGAIN)
-    days = merge(held, every_row("Daily_Chokepoints_Data", where=f"date>=DATE '{since}'"))
+    days = merge(held, every_row("Daily_Chokepoints_Data", at_once=1, where=f"date>=DATE '{since}'",
+                                 outFields="date,portid," + ",".join("n_" + t for t in TYPES)))
     text = io.StringIO()
     text.write("date,chokepoint," + ",".join(TYPES) + "\n")
     for (d, g), v in sorted(held.items()):
