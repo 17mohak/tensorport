@@ -36,7 +36,8 @@ public final class World {
 
     public static World load() {
         try {
-            return new World(network(), chokepoints(), zones(), Transits.read(open("transits.csv.gz")));
+            List<Chokepoint> cps = chokepoints();
+            return new World(network(cps), cps, zones(), Transits.read(open("transits.csv.gz")));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -52,7 +53,7 @@ public final class World {
         return name.endsWith(".gz") ? new GZIPInputStream(in, 1 << 16) : in;
     }
 
-    private static SeaNetwork network() throws IOException {
+    private static SeaNetwork network(List<Chokepoint> cps) throws IOException {
         JsonNode root;
         try (InputStream in = open("network.json")) {
             root = JsonMapper.shared().readTree(in);
@@ -69,7 +70,18 @@ public final class World {
             b[i] = edges.get(i).get(1).asInt();
             g[i] = edges.get(i).get(2).asInt();
         }
-        return new SeaNetwork(lon, lat, a, b, g);
+        double[] at = new double[a.length];
+        for (int i = 0; i < a.length; i++) {
+            if (g[i] != 0) at[i] = crossing(cps.get(g[i] - 1).gate(), lon[a[i]], lat[a[i]], lon[b[i]], lat[b[i]]);
+        }
+        return new SeaNetwork(lon, lat, a, b, g, at);
+    }
+
+    /** Where the lane from p to q meets the gate line, as a fraction of the lane. */
+    private static double crossing(double[] gate, double px, double py, double qx, double qy) {
+        double gx = gate[2] - gate[0], gy = gate[3] - gate[1], lx = qx - px, ly = qy - py;
+        double t = ((gate[0] - px) * gy - (gate[1] - py) * gx) / (lx * gy - ly * gx);
+        return Math.clamp(t, 0.01, 0.99);
     }
 
     private static List<Chokepoint> chokepoints() throws IOException {

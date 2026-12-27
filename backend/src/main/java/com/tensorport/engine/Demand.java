@@ -1,0 +1,73 @@
+package com.tensorport.engine;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.SplittableRandom;
+
+/** The fitted flows, ready to be drawn from. */
+public final class Demand {
+
+    /** One ship that wants to sail. The random draws are fixed here, so two scenarios can be compared ship by ship. */
+    public record Order(int flow, boolean reverse, double departs, double speed, double caution, double pick) {}
+
+    public final World world;
+    public final RouteBook book;
+    public final List<Calibrator.Flow> flows;
+    public final double perDay;
+    private final double[] cumulative;
+    private final Track[] tracks;
+
+    public Demand(World world, RouteBook book, List<Calibrator.Flow> flows) {
+        this.world = world;
+        this.book = book;
+        this.flows = flows;
+        cumulative = new double[flows.size()];
+        double s = 0;
+        for (int i = 0; i < cumulative.length; i++) cumulative[i] = s += flows.get(i).perDay();
+        perDay = s;
+        tracks = new Track[2 * flows.size()];
+    }
+
+    Order[] draw(long seed, double from, double to) {
+        SplittableRandom r = new SplittableRandom(seed);
+        Order[] out = new Order[(int) (perDay * (to - from) * 1.1) + 100];
+        int n = 0;
+        for (double t = from - Math.log(1 - r.nextDouble()) / perDay; t < to; t -= Math.log(1 - r.nextDouble()) / perDay) {
+            int f = Arrays.binarySearch(cumulative, r.nextDouble() * perDay);
+            f = Math.min(f < 0 ? -f - 1 : f, cumulative.length - 1);
+            double speed = 1 + 0.08 * Math.clamp(r.nextGaussian(), -2, 2);
+            if (n == out.length) out = Arrays.copyOf(out, n * 2);
+            out[n++] = new Order(f, r.nextBoolean(), t, speed, r.nextDouble(), r.nextDouble());
+        }
+        return Arrays.copyOf(out, n);
+    }
+
+    RouteBook.Pair pair(Order o) {
+        return book.pairs.get(flows.get(o.flow()).pair());
+    }
+
+    World.Zone origin(Order o) {
+        return world.zones.get(o.reverse() ? pair(o).b() : pair(o).a());
+    }
+
+    World.Zone destination(Order o) {
+        return world.zones.get(o.reverse() ? pair(o).a() : pair(o).b());
+    }
+
+    /** The usual track of this order; built once and shared. A race only builds the same track twice. */
+    Track usual(Order o) {
+        int k = 2 * o.flow() + (o.reverse() ? 1 : 0);
+        Track t = tracks[k];
+        if (t == null) t = tracks[k] = along(o, pair(o).routes()[flows.get(o.flow()).route()]);
+        return t;
+    }
+
+    /** Book routes are stored from zone b to zone a, so an order from a to b sails them back to front. */
+    Track along(Order o, RouteBook.Route r) {
+        return Track.of(world.net, at(origin(o)), r.nodes(), !o.reverse(), at(destination(o)));
+    }
+
+    static double[] at(World.Zone z) {
+        return new double[] {z.lon(), z.lat()};
+    }
+}

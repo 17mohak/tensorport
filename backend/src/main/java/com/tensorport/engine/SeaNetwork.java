@@ -15,14 +15,17 @@ public final class SeaNetwork {
     public final double[] lon, lat;
     public final int[] from, to, gate;
     public final double[] length;
+    /** How far along each lane its gate stands, from 0 at {@code from} to 1 at {@code to}. */
+    public final double[] gateAt;
     private final int[] first, lane;
 
-    public SeaNetwork(double[] lon, double[] lat, int[] from, int[] to, int[] gate) {
+    public SeaNetwork(double[] lon, double[] lat, int[] from, int[] to, int[] gate, double[] gateAt) {
         this.lon = lon;
         this.lat = lat;
         this.from = from;
         this.to = to;
         this.gate = gate;
+        this.gateAt = gateAt;
         length = new double[from.length];
         first = new int[lon.length + 1];
         for (int e = 0; e < from.length; e++) {
@@ -41,6 +44,15 @@ public final class SeaNetwork {
 
     public int nodes() {
         return lon.length;
+    }
+
+    /** The lane joining two neighbouring nodes. */
+    public int laneBetween(int a, int b) {
+        for (int k = first[a]; k < first[a + 1]; k++) {
+            int e = lane[k];
+            if ((from[e] == a ? to[e] : from[e]) == b) return e;
+        }
+        throw new IllegalArgumentException("no lane between " + a + " and " + b);
     }
 
     public static int bit(int gate) {
