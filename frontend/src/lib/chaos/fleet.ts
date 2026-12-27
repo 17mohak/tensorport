@@ -179,7 +179,12 @@ type Extra = { nm: number; days: number; fuel: number };
 export type Closure = { id: number; at: V3 | null; radius: number; from: number; until: number; lanes: Set<number>;
   /** Ships a day it lets through once open, and how many are waiting for that. */
   perDay: number; line: number;
+  /** Shut by oil: whole lanes, nobody knows for how long, and ships already in it sail on out. `until` is the next look. */
+  oil: boolean;
 };
+
+/** A ship that went down. */
+export type Wreck = { at: V3; type: number };
 
 export type Bill = { nm: number; days: number; fuel: number; containerDays: number; turned: number; waited: number; cancelled: number; sunk: number };
 
@@ -191,6 +196,10 @@ export class Fleet {
   readonly usual: Float32Array;
   readonly aside: Float32Array;
   readonly bill: Bill = { nm: 0, days: 0, fuel: 0, containerDays: 0, turned: 0, waited: 0, cancelled: 0, sunk: 0 };
+  /** What the last strike sank. */
+  wrecks: Wreck[] = [];
+  /** Every port ships call at: its place, and the node of the network it hangs on. */
+  readonly ports: { at: V3; node: number }[] = [];
   /** Real ships that each simulated one stands for. */
   readonly each: number;
   readonly net: Net;
@@ -222,6 +231,13 @@ export class Fleet {
       this.orders.push({ ship, track: run.legTrack[i], departs: run.legT0[i] - run.legA[i] / knots / 24, knots });
     }
     this.orders.sort((a, b) => a.departs - b.departs);
+    const known = new Set<number>();
+    for (const o of this.orders) {
+      if (known.has(run.shipTo[o.ship])) continue;
+      known.add(run.shipTo[o.ship]);
+      const t = this.usualTrack(o.track), n = t.node.length;
+      this.ports.push({ at: [t.at[3 * n - 3], t.at[3 * n - 2], t.at[3 * n - 1]], node: t.node[n - 2] });
+    }
     this.restart();
   }
 
@@ -307,6 +323,7 @@ export class Fleet {
   private holds(c: Closure, t: Track, i: number, mile: number): boolean {
     const e = t.lane[i], p = t.at, a = 3 * i;
     if (e >= 0 && !c.lanes.has(e)) return false;
+    if (c.oil) return e >= 0 && mile <= t.nm[i];
     if (!c.at) return e >= 0; // a named strait, shut as a whole
     if (e >= 0 && mile <= t.nm[i]) return true;
     const from = mile <= t.nm[i] ? [p[a], p[a + 1], p[a + 2]] as const : placeOn(t, mile);
@@ -315,7 +332,7 @@ export class Fleet {
 
   /** Whether open water lies straight between a place and point k of a track, `lane` being the one it is on. */
   private clear(here: V3, t: Track, k: number, lane: number): boolean {
-    return !this.closures.some((c) => !c.at ? c.lanes.has(lane) : crosses(c.at, Math.cos(c.radius), ...here, t.at[3 * k], t.at[3 * k + 1], t.at[3 * k + 2]));
+    return !this.closures.some((c) => c.oil ? false : !c.at ? c.lanes.has(lane) : crosses(c.at, Math.cos(c.radius), ...here, t.at[3 * k], t.at[3 * k + 1], t.at[3 * k + 2]));
   }
 
   private blocked(v: Voyage, mile: number): boolean {
@@ -325,7 +342,7 @@ export class Fleet {
   }
 
   /** Where the way ahead is first shut, and when all of it is open again. */
-  private barrier(v: Voyage, mile: number): { stop: number; until: number; by: Closure[] } {
+  private barrier(v: Voyage, mile: number): { stop: number; until: number; by: Closure[]; sure: boolean } {
     const t = v.track;
     const by: Closure[] = [];
     let stop = -1;
@@ -335,13 +352,13 @@ export class Fleet {
       if (stop >= 0) continue;
       stop = Math.max(mile, t.nm[i]);
       const end = t.nm[i + 1], step = Math.max(5, (end - stop) / 24);
-      while (stop + step < end && !this.inside(placeOn(t, stop + step))) stop += step; // up to the edge of the circle
+      while (stop + step < end && !this.inside(placeOn(t, stop + step), t.lane[i])) stop += step; // up to the edge of the circle
     }
-    return { stop, by, until: Math.max(this.now, ...by.map((c) => c.until + c.line / c.perDay)) };
+    return { stop, by, sure: by.every((c) => !c.oil), until: Math.max(this.now, ...by.map((c) => c.until + c.line / c.perDay)) };
   }
 
-  private inside(p: V3): boolean {
-    return this.closures.some((c) => !c.at || p[0] * c.at[0] + p[1] * c.at[1] + p[2] * c.at[2] > Math.cos(c.radius));
+  private inside(p: V3, lane: number): boolean {
+    return this.closures.some((c) => !c.at ? c.lanes.has(lane) : p[0] * c.at[0] + p[1] * c.at[1] + p[2] * c.at[2] > Math.cos(c.radius));
   }
 
   /** Before sailing: take the detour, wait in port, or do not sail at all. */
@@ -354,7 +371,7 @@ export class Fleet {
     }
     const t = Math.max(this.now, v.departs), here = this.barrier(v, 0), len = lengthOf(v.usual);
     const wait = Math.max(0, here.until - (t + here.stop / v.knots / 24)), way = this.way(v, 0);
-    const byDetour = way.nm > GIVE_UP * len ? Infinity : way.nm, byWaiting = wait > PATIENCE ? Infinity : len + wait * v.knots * 24;
+    const byDetour = way.nm > GIVE_UP * len ? Infinity : way.nm, byWaiting = wait > PATIENCE || !here.sure ? Infinity : len + wait * v.knots * 24;
     if (byDetour === Infinity && byWaiting === Infinity) {
       this.bill.cancelled++;
       return false;
@@ -440,6 +457,7 @@ export class Fleet {
   /** Shuts every lane that passes within a circle, sinks what is inside, and tells the ships that were heading there. */
   strike(at: V3, radius: number, days: number): Closure {
     const cos = Math.cos(radius), { net } = this, lanes: number[] = [];
+    this.wrecks = [];
     for (let e = 0; e < net.length.length; e++) {
       const a = 3 * net.ends[2 * e], b = 3 * net.ends[2 * e + 1], p = net.at;
       if (crosses(at, cos, p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2])) lanes.push(e);
@@ -454,6 +472,7 @@ export class Fleet {
       if (v.turned) this.bill.turned--;
       this.quit(v);
       this.bill.sunk++;
+      this.wrecks.push({ at: p, type: v.type });
       this.at.splice(i, 1);
     }
     return this.close(lanes, days, at, radius);
@@ -465,7 +484,7 @@ export class Fleet {
   }
 
   close(lanes: number[], days: number, at: V3 | null = null, radius = 0): Closure {
-    const c: Closure = { id: this.nextId++, at, radius, from: this.now, until: this.now + days, lanes: new Set(lanes), perDay: Math.min(...lanes.map((e) => CANALS[this.net.gate[e]] ?? Infinity)), line: 0 };
+    const c: Closure = { id: this.nextId++, at, radius, from: this.now, until: this.now + days, lanes: new Set(lanes), perDay: Math.min(...lanes.map((e) => CANALS[this.net.gate[e]] ?? Infinity)), line: 0, oil: false };
     if (!lanes.length) return c;
     this.closures.push(c);
     for (const e of lanes) this.shut[e]++;
@@ -480,6 +499,47 @@ export class Fleet {
     const far = (v: Voyage) => Math.min(1e6, v.stop - this.mile(v));
     this.queue.sort((a, b) => far(b) - far(a));
     return c;
+  }
+
+  /** Which lanes oil shuts now. Asked every few days, with how long until it is asked again. */
+  setOil(lanes: Set<number>, days: number) {
+    let c = this.closures.find((x) => x.oil);
+    if (!c && !lanes.size) return;
+    if (!c) this.closures.push(c = { id: this.nextId++, at: null, radius: 0, from: this.now, until: 0, lanes: new Set(), perDay: Infinity, line: 0, oil: true });
+    const more = [...lanes].filter((e) => !c.lanes.has(e)), fewer = [...c.lanes].filter((e) => !lanes.has(e));
+    for (const e of more) this.shut[e]++;
+    for (const e of fewer) this.shut[e]--;
+    c.lanes = lanes;
+    c.until = this.now + days;
+    if (!lanes.size) this.closures.splice(this.closures.indexOf(c), 1);
+    if (more.length + fewer.length) this.changed();
+    for (const v of this.at) {
+      if (this.inPort(v)) {
+        if (more.length + fewer.length) this.ask(v);
+        continue;
+      }
+      const mile = this.mile(v), hit = this.blocked(v, mile), held = v.stop < Infinity && (v.waits || mile < v.stop);
+      if (hit || held) this.stand(v, mile); // stops short of it, or is let go
+      if ((hit && (more.length || !held)) || (v.turned && fewer.length)) this.ask(v);
+    }
+  }
+
+  /** The quickest way for a ship from any port to a place at sea, through anything that is shut. */
+  rescue(to: V3): Track {
+    const { net } = this, far = (p: ArrayLike<number>, i: number) => angle(p[i], p[i + 1], p[i + 2], ...to);
+    let near = 0, least = Infinity;
+    for (let i = 0; i < net.at.length; i += 3) {
+      const d = far(net.at, i);
+      if (d < least) [near, least] = [i / 3, d];
+    }
+    const tree = net.tree(near, new Uint8Array(this.shut.length), false);
+    const port = this.ports.reduce((a, b) => (tree.dist[b.node] < tree.dist[a.node] ? b : a)), nodes = [port.node];
+    for (let u = port.node; u !== near; nodes.push(u)) u = net.ends[2 * tree.via[u]] === u ? net.ends[2 * tree.via[u] + 1] : net.ends[2 * tree.via[u]];
+    const at = new Float64Array(3 * nodes.length + 6);
+    at.set(port.at, 0);
+    nodes.forEach((u, i) => at.set(net.at.subarray(3 * u, 3 * u + 3), 3 * i + 3));
+    at.set(to, at.length - 3);
+    return this.measure(at, Int32Array.from([-1, ...nodes, -1]));
   }
 
   /** Opens water again, when its time comes or early. */
@@ -552,7 +612,7 @@ export class Fleet {
     const left = lengthOf(v.track) - mile;
     if (this.blocked(v, mile)) {
       const way = this.way(v, mile), wait = this.wait(v);
-      const byWaiting = wait > PATIENCE ? Infinity : left + wait * v.knots * 24;
+      const byWaiting = wait > PATIENCE || !this.barrier(v, mile).sure ? Infinity : left + wait * v.knots * 24;
       if (way.nm < Infinity && mile + way.nm <= GIVE_UP * lengthOf(v.track) && way.nm < byWaiting) {
         this.turn(v, mile, way);
         this.book(v);
@@ -580,7 +640,7 @@ export class Fleet {
         this.next = this.orders.findIndex((o) => o.departs > 0);
       }
       const o = this.orders[this.next], sails = o.departs + this.lap * this.period;
-      const opens = this.closures.reduce<Closure | null>((a, c) => (!a || c.until < a.until ? c : a), null);
+      const opens = this.closures.reduce<Closure | null>((a, c) => (!c.oil && (!a || c.until < a.until) ? c : a), null);
       if (opens && opens.until <= Math.min(sails, end)) {
         this.now = Math.max(this.now, opens.until);
         this.open(opens.id);

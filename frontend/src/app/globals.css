@@ -126,6 +126,7 @@ html[data-direct] .landing, html[data-direct] .proof { display: none; }
 
 /* chaos mode */
 html:has(.chaos[data-lit]) { overflow: hidden; }
+html[data-direct] .app[data-stage="chaos"] { visibility: hidden; }
 .chaos { position: fixed; inset: 0; z-index: 10; visibility: hidden; opacity: 0; }
 .chaos[data-shown] { visibility: visible; opacity: 1; background: #000; animation: strike 420ms linear; }
 @keyframes strike { 0%, 30% { opacity: 0; } 12%, 44% { opacity: 0.7; } 60% { opacity: 0.3; } }
@@ -134,19 +135,28 @@ html:has(.chaos[data-lit]) { overflow: hidden; }
 .chaos[data-on] .hud { opacity: 1; }
 .hud button, .hud label, .hud a { pointer-events: auto; }
 .hud h2 { font-size: 15px; font-weight: 700; }
-.hud header { position: absolute; inset: 0 0 auto; padding: 22px 40px; display: flex; align-items: center; gap: 26px; font-size: 15px; }
+.hud header { position: absolute; inset: 0 0 auto; padding: 22px 40px; display: flex; align-items: center; gap: 26px; font-size: 15px; background: linear-gradient(#000c, #0000); }
 .hud header b { font-size: 18px; }
 .hud header p { color: #cfcfcf; font-size: 13px; margin-right: auto; }
 .hud header button:not(.solid) { text-decoration: underline; text-decoration-color: #777; text-underline-offset: 3px; }
 .hud .shut, .hud .toll { position: absolute; top: 104px; display: grid; gap: 12px; align-content: start; font-size: 14px; }
-.hud .shut { left: 40px; width: 250px; }
-.hud .toll { right: 40px; width: 232px; padding: 0; background: none; }
+.hud .shut, .hud .toll, .hud .hint { background: #000b; box-shadow: 0 0 18px 16px #000b; }
+.hud .shut { left: 40px; width: 250px; max-height: calc(100vh - 190px); overflow-y: auto; scrollbar-width: none; }
+.hud .toll { right: 40px; width: 232px; padding: 0; }
 .hud .shut p { color: #cfcfcf; }
 .hud .shut ul { display: grid; gap: 5px; }
 .hud .shut li { position: relative; display: flex; justify-content: space-between; gap: 10px; padding: 5px 8px; border: 1px solid #6b6b6b; background: #000; isolation: isolate; }
 .hud .shut li i { position: absolute; z-index: -1; inset: 0 auto 0 0; background: repeating-linear-gradient(135deg, #3a3a3a 0 1px, #000 1px 5px); }
 .hud .shut li span { text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .hud .shut li span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hud .slick { display: grid; gap: 8px; margin-top: 8px; }
+.hud .slick dl div { display: flex; justify-content: space-between; padding: 4px 0; border-top: 1px solid #3a3a3a; background: #000a; }
+.hud .slick button { text-decoration: underline; text-decoration-color: #777; text-underline-offset: 3px; }
+.hud .slick button:hover { text-decoration-color: #fff; }
+.hud .slick dt { color: #cfcfcf; }
+.hud .slick .source { font-size: 12px; color: #a6a6a6; }
+.chaos[data-tool="clean"] canvas { cursor: cell; }
+.hud footer .tools { width: 176px; }
 .hud .news { animation: arrive 200ms; }
 .hud .figure p { font-size: 26px; }
 .hud .figure.small p { font-size: 13px; }

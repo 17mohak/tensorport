@@ -14,7 +14,8 @@ uniform int uHits;
 uniform vec4 uHit[16];        // where on the globe, and when
 uniform vec4 uKind[16];       // radius of the water it shut, random seed, how shut that still is, -
 uniform vec4 uSpark;          // where the planet was lit, and how long ago; below 0 when it is not alight
-uniform sampler2D uShape;
+uniform sampler2D uShape, uOil, uCoast; // the map; how thick oil lies; how black the shore is
+uniform vec4 uBoom[3];        // where a boom rings oil, and its radius, or 0
 uniform sampler3D uNoise;
 const float PI = 3.14159265;
 float n3(vec3 p) { return texture(uNoise, p * 0.0625).r; } // three lumps to a unit
@@ -140,6 +141,26 @@ vec3 sheet(vec3 e, float strength, float facing) {
       vec2 s2 = gl_FragCoord.xy / uSize.y * 170.0;
       c = mix(c, vec3(0.62) * smoothstep(0.62, 0.78, fract(s2.x + s2.y)), step(g, size) * on * 0.85 * facing);
       c += heat(0.5 * flick) * smoothstep(0.007, 0.0, abs(g - size)) * on * 1.2;
+    }
+  }
+  if (facing > 0.5) {
+    float oil = textureLod(uOil, uv, 0.0).r, soot = textureLod(uCoast, uv, 0.0).r;
+    if (oil + soot > 0.004) {
+      float ragged = fbm(e * 34.0) - 0.5, swirl = fbm(e * 12.0 + vec3(0.0, uTime * 0.012, 0.0));
+      float thick = oil + ragged * 0.3 * smoothstep(0.0, 0.12, oil), body = smoothstep(0.09, 0.12, thick) * (1.0 - land), rim = smoothstep(0.42, 0.1, thick);
+      // crude: black where it is thick, the colours of a thin film where it runs out
+      vec3 film = 0.5 + 0.5 * cos(2.0 * PI * (thick * 4.5 + swirl * 2.2 + vec3(0.0, 0.33, 0.67)));
+      vec3 crude = vec3(0.004) + film * film * film * (vec3(0.05, 0.04, 0.09) + 1.5 * rim * rim) + vec3(0.2, 0.22, 0.3) * pow(1.0 - abs(swirl * 2.0 - 1.0), 26.0);
+      c = mix(c, crude, body * 0.985);
+      float off = (sh.r * 255.0 - 128.0) / 5.0; // from the shore, in cells of the map, inland above 0
+      float tar = smoothstep(0.05, 0.3, soot + ragged * 0.4 * soot) * smoothstep(-8.0, -3.0, off) * smoothstep(17.0, 6.0, off + ragged * 26.0);
+      c = mix(c, vec3(0.03, 0.018, 0.01) + vec3(0.2, 0.11, 0.045) * pow(1.0 - abs(fbm(e * 60.0) * 2.0 - 1.0), 6.0), tar * 0.97);
+      c += vec3(0.42, 0.23, 0.09) * coast * tar;
+    }
+    for (int i = 0; i < 3; i++) if (uBoom[i].w > 0.0) {
+      vec3 mid = uBoom[i].xyz, x = normalize(cross(mid, vec3(0.0, 1.0, 0.0)));
+      float turn = atan(dot(e, x), dot(e, cross(x, mid)));
+      c += vec3(1.5) * drawn(gap(e, mid) - uBoom[i].w, 0.0042) * smoothstep(0.3, 0.4, abs(fract(turn * 16.0 / PI + uTime * 0.08) - 0.5) * 2.0);
     }
   }
   return c * strength;

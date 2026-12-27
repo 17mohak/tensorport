@@ -9,7 +9,7 @@ export function namer(world: World, run: Run) {
     const end = 4 * (run.trackStart[run.legTrack[i] + 1] - 1);
     if (!ports.has(run.shipTo[ship])) ports.set(run.shipTo[ship], toEarth(run.points[end], run.points[end + 1]));
   });
-  for (const [zone, at] of ports) places.push({ name: `Near ${world.zones[zone]}`, at, within: 300 });
+  for (const [zone, at] of ports) places.push({ name: `Near ${world.zones[zone].replace(/ [[(].*$/, "")}`, at, within: 300 });
   return (at: V3): string => {
     let best = "", least = Infinity;
     places.forEach((p, i) => {

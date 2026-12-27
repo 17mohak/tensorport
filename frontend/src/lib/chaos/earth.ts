@@ -1,5 +1,6 @@
 import { rgb, SHIPS } from "../ships";
 import { type Closure, EARTH_NM, type Fleet, placeOn, type V3 } from "./fleet";
+import { Oil, OIL, readSea } from "./oil";
 import { FINISH, FIRE, GROW, LANES, POINTS, QUAD, SHRINK } from "./shaders";
 
 type Program = { id: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
@@ -10,7 +11,7 @@ type Missile = { from: V3; to: V3; t0: number; hit: boolean };
 /** What one hit does to shipping. Rules of the game, not facts. */
 export const RULES = { radiusNm: 300, days: 30 };
 const BLOOM = 0.07, FIRST = 0.8, GRAIN = 0.015, SMOKE = [0.1, 0.1, 0.1], SHARP = 1.25;
-const SHAPE = "/chaos/shape.webp";
+const SHAPE = "/chaos/shape.webp", SEA = "/chaos/sea.bin";
 const MAX_HITS = 16, FLIGHT = 1.25, FOCAL = 2.9, TRAIL = 80, FAR = 3.6;
 /** Milliseconds of each frame ships may spend working out new routes. */
 const THINKING = 4;
@@ -39,6 +40,13 @@ export class Chaos {
   private laneOf!: Uint32Array;
   private flow!: Float32Array;
   private map: WebGLTexture | null = null;
+  private film: WebGLTexture | null = null;
+  private shore: WebGLTexture | null = null;
+  private filmed = false;
+  /** Ready once loaded. */
+  oil!: Oil;
+  /** What a click does. */
+  tool: "fire" | "clean" = "fire";
   private noise: WebGLTexture;
   private pointBuffer: WebGLBuffer;
   private pointVao: WebGLVertexArrayObject;
@@ -52,6 +60,7 @@ export class Chaos {
   private yaw = -8;
   private pitch = 24;
   private spin = 1.6;
+  private played = false; // it turns by itself only until someone takes hold
   private spinPitch = 0;
   private turned = 0;
   private dist = FAR;
@@ -63,7 +72,8 @@ export class Chaos {
   /** Days that pass in a second. */
   pace = 0.5;
   /** Told whenever something lands. */
-  onHit: (c: Closure, sunk: number) => void = () => {};
+  onHit: (c: Closure, sunk: number, tankers: number) => void = () => {};
+  onCrew: (sent: ReturnType<Oil["send"]>) => void = () => {};
   private time = 0;
   private last = 0;
   private frame = 0;
@@ -107,10 +117,12 @@ export class Chaos {
 
   async load() {
     const { gl } = this, sharp = gl.getExtension("EXT_texture_filter_anisotropic");
-    const got = await fetch(SHAPE);
-    if (!got.ok) throw new Error("The map of the Earth did not load.");
+    const [got, sea] = await Promise.all([fetch(SHAPE), fetch(SEA)]);
+    if (!got.ok || !sea.ok) throw new Error("The map of the Earth did not load.");
     const m = await createImageBitmap(await got.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+    const water = await readSea(await sea.arrayBuffer());
     if (this.gone) return m.close();
+    this.oil = new Oil(water, this.fleet);
     if (m.width > (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)) throw new Error("This graphics card cannot hold the map of the Earth.");
     this.map = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.map);
@@ -120,6 +132,14 @@ export class Chaos {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     m.close();
+    [this.film, this.shore] = [this.oil.film, this.oil.coast].map((data) => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1440, 720, 0, gl.RED, gl.UNSIGNED_BYTE, data);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.LINEAR);
+      return t;
+    });
     this.asleep = false;
     this.paint(); // so the shaders are ready before the lights go out
     this.asleep = true;
@@ -180,7 +200,7 @@ export class Chaos {
     const { gl } = this;
     this.gone = true;
     cancelAnimationFrame(this.frame);
-    [this.map, ...this.targets.map((t) => t.texture), this.noise].forEach((t) => gl.deleteTexture(t));
+    [this.map, this.film, this.shore, ...this.targets.map((t) => t.texture), this.noise].forEach((t) => gl.deleteTexture(t));
     this.targets.forEach((t) => gl.deleteFramebuffer(t.buffer));
     [this.scene, this.points, this.lanes, this.shrink, this.grow, this.finish].forEach((x) => gl.deleteProgram(x.id));
     [this.pointBuffer, ...this.buffers].forEach((b) => gl.deleteBuffer(b));
@@ -193,6 +213,7 @@ export class Chaos {
     this.hits = [];
     this.missiles = [];
     this.fleet.heal();
+    this.oil.clear();
   }
 
   resize() {
@@ -213,6 +234,7 @@ export class Chaos {
   }
 
   grab(on: boolean) {
+    this.played = true;
     this.held = on;
     const now = performance.now();
     if (on) this.spin = this.spinPitch = 0;
@@ -236,13 +258,21 @@ export class Chaos {
     this.near = Math.max(1.75, Math.min(5.5, this.near * by));
   }
 
-  /** Fires at a place on the canvas, given in CSS pixels. Says whether there was anything there to hit. */
-  fireAt(x: number, y: number): boolean {
+  /** Sends a crew to the worst of the oil. */
+  help() {
+    const at = this.oil.worst();
+    this.onCrew(at ? this.oil.send(at) : "no oil");
+  }
+
+  /** Fires at a place on the canvas, or sends a crew there, given in CSS pixels. Says whether there was anything there. */
+  click(x: number, y: number): boolean {
     const box = this.canvas.getBoundingClientRect(), h = box.height / 2;
     const d = norm([(x - box.width / 2) / h - this.shift[0], -(y - h) / h - this.shift[1], -this.focal]), b = this.dist * d[2], q = b * b - (this.dist * this.dist - 1);
     if (q < 0) return false;
     const t = -b - Math.sqrt(q);
-    this.fire(this.earth([d[0] * t, d[1] * t, this.dist + d[2] * t]));
+    const at = this.earth([d[0] * t, d[1] * t, this.dist + d[2] * t]);
+    if (this.tool === "fire") this.fire(at);
+    else this.onCrew(this.oil.send(norm(at)));
     return true;
   }
 
@@ -276,7 +306,7 @@ export class Chaos {
     if (this.hits.length === MAX_HITS) this.fleet.open(this.hits.shift()!.closure.id); // the oldest fire makes room
     const before = this.fleet.bill.sunk, closure = this.fleet.strike(at, RULES.radiusNm / EARTH_NM, RULES.days);
     this.hits.push({ at, t: this.time, seed: Math.random(), sparks, closure, opened: closure.lanes.size ? Infinity : -1 });
-    this.onHit(closure, this.fleet.bill.sunk - before);
+    this.onHit(closure, this.fleet.bill.sunk - before, this.oil.spill(this.fleet.wrecks));
   }
 
   private tick = (now: number) => {
@@ -286,12 +316,15 @@ export class Chaos {
     if (this.hidden || this.asleep) return;
     this.time += dt;
     if (this.intro) this.glide();
-    else this.fleet.step(dt * this.pace, THINKING);
+    else {
+      this.fleet.step(dt * this.pace, THINKING);
+      this.oil.step(dt * this.pace);
+    }
     if (this.spark && this.time - this.spark.t0 > 7) this.spark = null;
     if (!this.held) {
       this.yaw += this.spin * dt;
       this.pitch = Math.max(-80, Math.min(80, this.pitch + this.spinPitch * dt));
-      const rest = this.still ? 0 : 1.6, f = Math.exp(-dt * 2.4);
+      const rest = this.still || this.played ? 0 : 1.6, f = Math.exp(-dt * 2.4);
       this.spin = rest + (this.spin - rest) * f;
       this.spinPitch *= f;
     }
@@ -381,6 +414,7 @@ export class Chaos {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_3D, this.noise);
     gl.uniform1i(u.uNoise, 1);
+    this.drawOil(u);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.drawLanes(toWorld, screen);
     this.drawPoints(toWorld, screen);
@@ -430,6 +464,27 @@ export class Chaos {
     this.pitch -= shakeY;
   }
 
+  /** Hands the shader where the oil is, the shores it reached, and the booms round it. */
+  private drawOil(u: Program["u"]) {
+    const { gl, oil } = this, put = (unit: number, texture: WebGLTexture | null, name: string, data: Uint8Array | null) => {
+      gl.activeTexture(unit);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      if (data) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1440, 720, gl.RED, gl.UNSIGNED_BYTE, data);
+      gl.uniform1i(u[name], unit - gl.TEXTURE0);
+    };
+    const fresh = (oil.count > 0 || this.filmed) && this.painted % 10 === 0; // it moves slowly, and one last time clears it
+    if (fresh) {
+      oil.spread();
+      this.filmed = oil.count > 0;
+    }
+    put(gl.TEXTURE2, this.film, "uOil", fresh ? oil.film : null);
+    put(gl.TEXTURE3, this.shore, "uCoast", oil.coastChanged && this.painted % 10 === 5 ? oil.coast : null);
+    if (this.painted % 10 === 5) oil.coastChanged = false;
+    const booms = new Float32Array(4 * OIL.crews);
+    oil.crews.forEach((c, i) => c.since !== null && booms.set([...c.at, OIL.boom / EARTH_NM], 4 * i));
+    gl.uniform4fv(u["uBoom[0]"], booms);
+  }
+
   private view(p: Program, toWorld: Float32Array, screen: Target) {
     const { gl } = this, u = p.u;
     gl.useProgram(p.id);
@@ -469,6 +524,14 @@ export class Chaos {
         if (fleet.inPort(v)) continue;
         const e = placeOn(v.track, fleet.mile(v)), k = v.turned ? 2.2 : 0.8, c = colours[v.type];
         dots.push(e[0] * 1.003, e[1] * 1.003, e[2] * 1.003, v.turned ? 7.4 : 5, c[0] * k, c[1] * k, c[2] * k, 1);
+      }
+    }
+    for (const c of this.oil.crews) { // white, larger than any other ship, with the way still to go marked out
+      const total = c.track.nm[c.track.nm.length - 1], pulse = 1 + 0.4 * Math.sin(this.time * 6);
+      glow.push(c.at[0] * 1.004, c.at[1] * 1.004, c.at[2] * 1.004, 15, 2.2 * pulse, 2.2 * pulse, 2.2 * pulse, 1);
+      if (c.since === null) for (let nm = total - c.left + 60; nm < total; nm += Math.max(45, total / 120)) {
+        const p = placeOn(c.track, nm);
+        glow.push(p[0] * 1.003, p[1] * 1.003, p[2] * 1.003, 4.5, 1.6, 1.6, 1.6, 0.8);
       }
     }
     for (const m of this.missiles) {
