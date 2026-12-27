@@ -1,6 +1,7 @@
 import type { Ask, Live, Run, Target, World } from "@/lib/data";
 import { DURATIONS } from "@/lib/data";
 import { date } from "@/lib/format";
+import { Dial } from "./Dial";
 
 type Props = {
   world: World | null; live: Live | null; target: Target; run: Run | null; busy: boolean; trouble: string | null;
@@ -102,12 +103,14 @@ function Replay({ id, run }: { id: string; run: Run | null }) {
 function About({ c, world, live }: { c: World["chokepoints"][number]; world: World; live: Live | null }) {
   const now = live?.traffic.find((t) => t.gate === c.id)?.perDay ?? c.latest;
   const waves = live?.sea.find((s) => s.gate === c.id)?.waves;
+  const max = [10, 50, 100, 250, 500].find((m) => m >= Math.max(now, c.usual)) ?? 500;
   const top = Math.max(...c.weeks), n = c.weeks.length;
   const path = c.weeks.map((v, i) => `${i ? "L" : "M"}${((i / (n - 1)) * 240).toFixed(1)} ${(50 - (v / top) * 48).toFixed(1)}`).join("");
   return (
     <>
       <h2>{c.name}</h2>
-      <p className="big">{now.toFixed(now < 10 ? 1 : 0)}<small>ships a day, week to {date(live?.trafficTo ?? world.historyTo)}</small></p>
+      <Dial key={c.id} value={now} mark={c.usual} max={max} says={`${now} ships a day last week, ${c.usual} in 2023`} />
+      <p className="note">Ships a day. Needle: week to {date(live?.trafficTo ?? world.historyTo)}. Triangle: 2023.</p>
       <svg className="spark" viewBox="0 0 240 52" preserveAspectRatio="none" role="img" aria-label={`Weekly traffic since 2019, peak ${Math.round(top)} a day`}>
         <path d={path} />
       </svg>

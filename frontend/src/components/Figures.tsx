@@ -1,8 +1,6 @@
-"use client";
-
-import { useEffect, useRef } from "react";
 import type { Range, Run, Span } from "@/lib/data";
 import { figure, short } from "@/lib/format";
+import { Drums } from "./Drums";
 
 export type Move = { gate: number; name: string; before: number; after: number; seen: number | null };
 
@@ -53,29 +51,11 @@ export function Figures({ run, range, moves, watch, onWatch }: Props) {
 }
 
 function Big({ label, value, span }: { label: string; value: number; span?: Span }) {
-  const digits = useRef<HTMLSpanElement>(null), unit = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const put = (v: number) => {
-      const f = figure(v);
-      if (digits.current) digits.current.textContent = f.digits;
-      if (unit.current) unit.current.textContent = f.unit;
-    };
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return put(value);
-    let id = 0;
-    const start = performance.now();
-    const step = (now: number) => {
-      const f = Math.min(1, (now - start) / 1400);
-      put(value * (1 - (1 - f) ** 4));
-      if (f < 1) id = requestAnimationFrame(step);
-    };
-    id = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(id);
-  }, [value]);
   const f = figure(value);
   return (
     <div className="figure">
-      <p aria-label={`${f.digits} ${f.unit} ${label}`}><span ref={digits}>{f.digits}</span><small ref={unit}>{f.unit}</small></p>
-      <span className="label">{label}</span>
+      <p><Drums text={f.digits} label={`${f.digits} ${f.unit} ${label}`} /><small aria-hidden>{f.unit}</small></p>
+      <span className="label" aria-hidden>{label}</span>
       <span className="span">{span ? `${short(span.low)} to ${short(span.high)}` : " "}</span>
     </div>
   );

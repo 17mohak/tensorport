@@ -1,14 +1,23 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EngineOffline, linkFor, loadLive, loadRange, loadRun, loadStatics, parseLink, type Ask, type Live, type Range, type Run, type Target } from "@/lib/data";
 import { mean } from "@/lib/format";
 import { Globe, type Frame } from "@/lib/globe";
 import { project } from "@/lib/project";
+import type { Facts } from "@/lib/facts";
+import { Bezel, type BezelHandle } from "./Bezel";
 import { Controls } from "./Controls";
 import { Figures, type Move } from "./Figures";
+import { Hero, Proof } from "./Landing";
 import { ShipCard } from "./ShipCard";
 import { Timeline } from "./Timeline";
+
+type Stage = "landing" | "diving" | "live" | "leaving";
+/** How far into the dive the panels start building themselves round the map. */
+const PANELS_AT = 0.7;
+const FACING = 30; // the longitude live mode opens on, with Africa in the middle
 
 type Statics = Awaited<ReturnType<typeof loadStatics>>;
 
@@ -17,9 +26,11 @@ const FIRST: Ask = { close: [1], days: 30, share: 100, speed: 0, seed: 7 };
 /** Chokepoints labelled at all times on a wide screen; the rest are named on hover. */
 const NAMED = new Set([1, 2, 4, 5, 6, 7, 8]);
 
-export function Simulator() {
+export function Simulator({ facts }: { facts: Facts }) {
+  const [stage, setStage] = useState<Stage>("landing");
+  const stageNow = useRef<Stage>("landing");
+  const bezel = useRef<BezelHandle>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const stage = useRef<HTMLDivElement>(null);
   const marks = useRef(new Map<number, HTMLElement>());
   const storms = useRef(new Map<string, HTMLElement>());
   const card = useRef<HTMLDivElement>(null);
@@ -45,7 +56,16 @@ export function Simulator() {
   const shipNow = useRef<number | null>(null);
   const shown = useRef(-1);
 
-  const place = useCallback(({ view, time }: Frame) => {
+  const moveTo = useCallback((next: Stage) => {
+    stageNow.current = next;
+    setStage(next);
+  }, []);
+
+  const place = useCallback((frame: Frame) => {
+    const { view, time, dive } = frame;
+    bezel.current?.update(frame);
+    if (stageNow.current === "diving" && dive >= PANELS_AT) moveTo("live");
+    if (stageNow.current === "leaving" && dive <= 0.3) moveTo("landing");
     const put = (el: HTMLElement | null | undefined, lon: number, lat: number) => {
       if (!el) return;
       const p = project(view, lon, lat);
@@ -63,7 +83,7 @@ export function Simulator() {
       setDay(time);
       if (runNow.current && time >= runNow.current.days - 0.01 && runNow.current.closed.length) setPace(0);
     }
-  }, []);
+  }, [moveTo]);
 
   const open = useCallback(async (next: Target, data: Statics, from: number | null, view: boolean | null) => {
     const turn = ++wanted.current;
@@ -86,7 +106,7 @@ export function Simulator() {
         const c = data.world.chokepoints[r.closed[0] - 1];
         g.face(r.closed[0] === 2 ? -80 : c.lon + 12, c.lat);
       }
-      const toMap = view ?? (r.closed.length > 0 ? true : g.flat);
+      const toMap = view ?? true;
       if (toMap !== g.flat) g.setFlat(toMap);
       setFlat(toMap);
       setPace(still ? 0 : r.closed.length ? 2 : 1);
@@ -117,11 +137,14 @@ export function Simulator() {
     const resize = new ResizeObserver(() => globe.current?.resize());
     loadStatics().then((data) => {
       if (gone || !canvas.current) return;
-      globe.current = new Globe(canvas.current, data.lanes, data.coast, still, place);
+      const direct = location.search !== "";
+      globe.current = new Globe(canvas.current, data.lanes, data.coast, still, !direct, place);
+      if (direct) moveTo("live");
+      else delete document.documentElement.dataset.direct; // left over when someone came by a shared link first
       resize.observe(canvas.current);
       setStatics(data);
       const link = parseLink(location.search);
-      open(link.target, data, link.day, link.flat);
+      open(link.target, data, link.day, direct ? link.flat : null);
       loadLive().then((l) => !gone && setLive(l));
     }).catch((e) => {
       if (gone) return;
@@ -134,14 +157,14 @@ export function Simulator() {
       globe.current?.destroy();
       globe.current = null;
     };
-  }, [open, place]);
+  }, [moveTo, open, place]);
 
   useEffect(() => {
     if (globe.current) globe.current.pace = pace;
   }, [pace, run]);
 
   // new marks appear after a render, so place them once more
-  useEffect(() => globe.current?.redraw(), [statics, live, leg, flat]);
+  useEffect(() => globe.current?.redraw(), [statics, live, leg, flat, stage]);
 
   const seek = useCallback((d: number) => globe.current?.seek(d), []);
   const unroll = useCallback((to: boolean) => {
@@ -149,6 +172,52 @@ export function Simulator() {
     setFlat(to);
   }, []);
   const go = useCallback((next: Target) => statics && open(next, statics, null, null), [open, statics]);
+
+  const enter = useCallback(() => {
+    if (!globe.current || stageNow.current !== "landing") return;
+    history.pushState(null, "", "?view=map");
+    const dive = () => {
+      if (stageNow.current !== "landing") return;
+      moveTo("diving");
+      setFlat(true);
+      globe.current?.enter(FACING);
+    };
+    if (scrollY < 4) return dive();
+    // from further down the page, come back up first so the whole dive is seen
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    scrollTo({ top: 0, behavior: still ? "auto" : "smooth" });
+    const start = performance.now();
+    const wait = () => (scrollY < 4 || performance.now() - start > 1500 ? dive() : requestAnimationFrame(wait));
+    requestAnimationFrame(wait);
+  }, [moveTo]);
+
+  const leave = useCallback(() => {
+    if (!globe.current || !statics || stageNow.current === "landing" || stageNow.current === "leaving") return;
+    delete document.documentElement.dataset.direct;
+    moveTo("leaving");
+    globe.current.leave();
+    if (runNow.current?.key !== "normal") open({ kind: "normal" }, statics, null, null);
+    setLeg(null);
+    setTrouble(null);
+  }, [moveTo, open, statics]);
+
+  // the browser's back and forward buttons fly the same way
+  useEffect(() => {
+    const travel = () => {
+      if (location.search === "") return leave();
+      if (!statics || !globe.current) return;
+      const link = parseLink(location.search);
+      if (stageNow.current === "landing") {
+        moveTo("diving");
+        setFlat(true);
+        globe.current.enter(FACING);
+      }
+      if (link.target.kind !== "normal") open(link.target, statics, link.day, link.flat);
+    };
+    addEventListener("popstate", travel);
+    return () => removeEventListener("popstate", travel);
+  }, [leave, moveTo, open, statics]);
+
   const ask = useMemo(() => (target.kind === "ask" ? target.ask : null), [target]);
 
   const toggle = useCallback((gate: number) => {
@@ -167,7 +236,7 @@ export function Simulator() {
     const press = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest("input, select, textarea")) return;
       const g = globe.current, r = runNow.current;
-      if (!g || !r) return;
+      if (!g || !r || stageNow.current !== "live") return;
       const onButton = (e.target as HTMLElement).closest("button, a");
       if (e.key === " " && !onButton) togglePlay();
       else if (e.key === "ArrowRight") seek(Math.min(r.days - 0.01, g.time + 1));
@@ -200,14 +269,14 @@ export function Simulator() {
     if (!was) return;
     moved.current += Math.hypot(now.x - was.x, now.y - was.y);
     const other = [...fingers.current].find(([id]) => id !== e.pointerId)?.[1];
-    if (other) globe.current?.zoomBy(Math.hypot(now.x - other.x, now.y - other.y) / Math.max(1, Math.hypot(was.x - other.x, was.y - other.y)));
+    if (other && stageNow.current === "live") globe.current?.zoomBy(Math.hypot(now.x - other.x, now.y - other.y) / Math.max(1, Math.hypot(was.x - other.x, was.y - other.y)));
     else globe.current?.drag(now.x - was.x, now.y - was.y);
     fingers.current.set(e.pointerId, now);
   };
   const up = (e: React.PointerEvent) => {
     const was = fingers.current.get(e.pointerId);
     fingers.current.delete(e.pointerId);
-    if (!was || moved.current > 6 || e.type === "pointercancel") return;
+    if (!was || moved.current > 6 || stageNow.current !== "live" || e.type === "pointercancel") return;
     const found = globe.current?.pick(was.x, was.y, e.pointerType === "mouse" ? 12 : 22) ?? null, r = runNow.current;
     shipNow.current = found === null || !r ? null : r.legShip[found];
     setLeg(found === null || !r ? null : { key: r.key, ship: r.legShip[found] });
@@ -215,6 +284,7 @@ export function Simulator() {
   useEffect(() => {
     const el = canvas.current;
     const wheel = (e: WheelEvent) => {
+      if (stageNow.current !== "live") return; // on the landing page the wheel scrolls
       e.preventDefault();
       globe.current?.zoomBy(Math.exp(-e.deltaY * 0.0012));
     };
@@ -248,27 +318,36 @@ export function Simulator() {
   const watch = watched && run && watched.key === run.key ? watched.gate
     : run?.observed ? (run.closed[0] === 6 ? 5 : 7) : // where each replay is best judged
       moves.find((m) => m.after > m.before)?.gate ?? run?.closed[0] ?? 1;
+  const inLive = stage === "live";
   const cps = statics?.world.chokepoints;
   const shownRange = run?.range ?? (range && run && range.key === run.key ? range.range : null);
 
   return (
-    <main className="app">
+    <>
+    <main className="app" data-stage={stage}>
       <header className="top">
-        <div>
-          <h1>TensorPort</h1>
-          <p className="ask">If a chokepoint closes, what does it cost?</p>
-        </div>
-        <nav aria-label="View">
+        <Link className="name" href="/" onClick={(e) => {
+          if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+          e.preventDefault();
+          if (stageNow.current === "landing") return scrollTo({ top: 0 });
+          history.pushState(null, "", location.pathname);
+          leave();
+        }}>TensorPort</Link>
+        <nav aria-label="Pages">
           <a href="/model/">How wrong is it?</a>
+          <a className="code" href="https://github.com/17mohak/tensorport">Read the code</a>
+        </nav>
+        <nav className="tools" aria-label="View" inert={!inLive}>
           <button type="button" onClick={share}>{copied ? "Link copied" : "Copy link"}</button>
           <button type="button" className="solid" aria-pressed={flat} onClick={() => unroll(!flat)}>{flat ? "Roll up" : "Unroll"}</button>
         </nav>
       </header>
 
-      <div className="stage" ref={stage}>
+      <div className="stage">
         <canvas ref={canvas} aria-label="World map of simulated shipping. The figures beside it give the same results in text."
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
-        {cps?.map((c) => {
+        <Bezel ref={bezel} />
+        {inLive && cps?.map((c) => {
           const closed = run?.closed.includes(c.id) ?? false;
           return (
             <button key={c.id} type="button" data-lon={c.lon} data-lat={c.lat} aria-pressed={closed}
@@ -282,7 +361,7 @@ export function Simulator() {
             </button>
           );
         })}
-        {live?.storms.map((s) => (
+        {inLive && live?.storms.map((s) => (
           <a key={s.name} className="storm" href={s.report} target="_blank" rel="noreferrer" data-lon={s.lon} data-lat={s.lat}
             ref={(el) => { if (el) storms.current.set(s.name, el); else storms.current.delete(s.name); }}>
             <i /><span>{s.name}, {Math.round(s.windKmh)} km/h</span>
@@ -293,11 +372,17 @@ export function Simulator() {
         )}
       </div>
 
+      <div className="landing" inert={stage !== "landing"}><Hero facts={facts} onEnter={enter} /></div>
+      {inLive && <h1 className="unseen">Live map</h1>}
+      <div className="panels" inert={!inLive}>
       <Controls world={statics?.world ?? null} live={live} target={target} run={run} busy={busy} trouble={trouble} hover={hover}
         onToggle={toggle} onTarget={go} first={FIRST} />
       <Figures run={run} range={shownRange} moves={moves} watch={watch} onWatch={(gate) => run && setWatched({ key: run.key, gate })} />
       <Timeline run={run} day={day} pace={pace} name={cps?.[watch - 1]?.name ?? ""} gate={watch}
         onSeek={seek} onPace={setPace} onPlay={togglePlay} />
+      </div>
     </main>
+    {stage === "landing" && <Proof facts={facts} onEnter={enter} />}
+    </>
   );
 }

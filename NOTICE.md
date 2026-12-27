@@ -8,6 +8,7 @@
 | Ship speed and fuel | [Fourth IMO GHG Study 2020](https://www.imo.org/en/ourwork/environment/pages/fourth-imo-greenhouse-gas-study-2020.aspx), Table 35 | Figures cited |
 | Coastline | [Natural Earth](https://www.naturalearthdata.com), 1:50m | Public domain |
 | Waves | [Open-Meteo](https://open-meteo.com) | CC BY 4.0; the free service is for non-commercial use |
+| B612 typeface (`frontend/src/fonts`) | [Polarsys B612](https://github.com/polarsys/b612), drawn for Airbus cockpit displays | SIL Open Font License 1.1 |
 | Tropical cyclones | [GDACS](https://www.gdacs.org) | Indicative only, credit GDACS |
 
 The look follows [Globe To Map Transform](https://v0.app/templates/globe-to-map-transform-99MAOQptgL3) by jshguo. None of its code was used.

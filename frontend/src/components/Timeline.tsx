@@ -1,5 +1,6 @@
 import type { Run } from "@/lib/data";
 import { date, week } from "@/lib/format";
+import { Drums } from "./Drums";
 
 type Props = {
   run: Run | null; day: number; pace: number; name: string; gate: number;
@@ -24,7 +25,7 @@ export function Timeline({ run, day, pace, name, gate, onSeek, onPace, onPlay }:
         <button type="button" className="play" onClick={onPlay} aria-label={pace ? "Pause" : "Play"} disabled={!run}>
           <svg viewBox="0 0 12 12" aria-hidden>{pace ? <path d="M2 1h3v10H2zM7 1h3v10H7z" /> : <path d="M2 1l9 5-9 5z" />}</svg>
         </button>
-        <output>{when}</output>
+        <output>{run?.day0 ? when : <>Day <Drums quick text={String(Math.floor(day) + 1).padStart(3, "0")} label={when} /></>}</output>
         <div className="steps" role="radiogroup" aria-label="Days per second">
           {[1, 2, 5].map((p) => (
             <label key={p}><input type="radio" name="pace" checked={pace === p} onChange={() => onPace(p)} /><span>{p}×</span></label>

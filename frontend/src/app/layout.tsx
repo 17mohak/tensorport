@@ -1,20 +1,27 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const sans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
-const mono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
+/** B612, drawn for Airbus cockpit displays. SIL Open Font License. Bundled, so a build never waits on a font host. */
+const cockpit = localFont({
+  variable: "--face",
+  src: [{ path: "../fonts/b612-400.woff2", weight: "400" }, { path: "../fonts/b612-700.woff2", weight: "700" }],
+});
 
 export const metadata: Metadata = {
   title: "TensorPort: if a chokepoint closes, what does it cost?",
   description: "Close a shipping chokepoint and see what it costs in miles, days, fuel and CO2. A simulation fitted to real traffic and tested against the Red Sea and Hormuz.",
 };
 
+/** A shared link goes straight to the map, so the landing page is hidden before the first paint. */
+const DIRECT = `if(location.pathname==="/"&&location.search)document.documentElement.dataset.direct=""`;
+
 export const viewport: Viewport = { themeColor: "#000000" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
+    <html lang="en" className={cockpit.variable} suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: DIRECT }} /></head>
       <body>{children}</body>
     </html>
   );
