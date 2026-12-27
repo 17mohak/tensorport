@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EngineOffline, linkFor, loadLive, loadNow, loadRange, loadRun, loadStatics, parseLink, type Ask, type Live, type Now, type Range, type Run, type Target } from "@/lib/data";
+import { canRun, EngineOffline, linkFor, loadLive, loadNow, loadRange, loadRun, loadStatics, parseLink, type Ask, type Live, type Now, type Range, type Run, type Target } from "@/lib/data";
 import { date, mean } from "@/lib/format";
 import { Globe, type Frame } from "@/lib/globe";
 import { sums } from "@/lib/money";
@@ -35,13 +35,14 @@ const FIRST: Ask = { close: [1], days: 30, share: 100, speed: 0, seed: 7 };
 /** Chokepoints labelled at all times on a wide screen; the rest are named on hover. */
 const NAMED = new Set([1, 2, 4, 5, 6, 7, 8]);
 
-/** The prepared closures in words, such as "Suez Canal for 6 or 30 days". */
+/** The prepared closures in words, such as "Suez Canal for 6 or 30 days", or in short when every one is ready. */
 function listReady({ ready, world }: Statics): string {
   const days = new Map<string, string[]>();
   for (const key of ready) {
     const m = /^c(\d+)-d(\d+)-a100-v0-s7$/.exec(key);
     if (m) days.set(m[1], [...(days.get(m[1]) ?? []), m[2]]);
   }
+  if (days.size === world.chokepoints.length) return "any one chokepoint, for 6 to 90 days";
   return [...days].map(([g, d]) => `${world.chokepoints[Number(g) - 1].name} for ${d.join(" or ")} days`).join(", ");
 }
 
@@ -309,8 +310,13 @@ export function Simulator({ facts }: { facts: Facts }) {
   const toggle = useCallback((gate: number) => {
     const now = ask ?? { ...FIRST, close: [] };
     const close = now.close.includes(gate) ? now.close.filter((g) => g !== gate) : [...now.close, gate].slice(-4);
-    go(close.length ? { kind: "ask", ask: { ...now, close } } : { kind: "normal" });
-  }, [ask, go]);
+    if (!close.length) return go({ kind: "normal" });
+    const next = { ...now, close };
+    // with no engine to work out several at once, picking another chokepoint swaps it for the one that is closed
+    go({ kind: "ask", ask: statics && close.length > 1 && !canRun(next, statics.ready) ? { ...FIRST, days: now.days, close: [gate] } : next });
+  }, [ask, go, statics]);
+
+  const can = useCallback((a: Ask) => !!statics && canRun(a, statics.ready), [statics]);
 
   const togglePlay = useCallback(() => {
     const g = globe.current, r = runNow.current;
@@ -465,7 +471,7 @@ export function Simulator({ facts }: { facts: Facts }) {
       {inLive && <h1 className="unseen">Live map</h1>}
       <div className="panels" inert={!inLive}>
       <Controls world={statics?.world ?? null} live={live} target={target} run={run} busy={busy} trouble={trouble} hover={hover}
-        onToggle={toggle} onTarget={go} first={FIRST} />
+        onToggle={toggle} onTarget={go} first={FIRST} can={can} />
       {run?.closed.length
         ? <Figures run={run} range={shownRange} moves={moves} watch={watch} onWatch={(gate) => setWatched({ key: run.key, gate })} onWorkings={() => setWorking(true)} />
         : <Today now={now} live={live} world={statics?.world ?? null} onWorkings={() => setWorking(true)} />}

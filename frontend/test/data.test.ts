@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { type Ask, keyOf, legPosition, linkFor, parseLink, readLanes, readRun } from "../src/lib/data.ts";
+import { type Ask, canRun, keyOf, legPosition, linkFor, parseLink, readLanes, readRun } from "../src/lib/data.ts";
 import { figure } from "../src/lib/format.ts";
 import { distanceNm } from "../src/lib/project.ts";
 import { Coast, turnAt } from "../src/lib/tidy.ts";
@@ -72,6 +72,14 @@ test("ships near a port do not double back, and shortcuts do not add land", asyn
   const raw = count({ points: run.points, start: run.trackStart }), drawn = count(run.path);
   assert.ok(raw.sharp > 50 && drawn.sharp < raw.sharp / 8, `${raw.sharp} sharp turns before, ${drawn.sharp} after`);
   assert.ok(drawn.land <= raw.land, `${raw.land} coast crossings before, ${drawn.land} after`);
+});
+
+test("without an engine only prepared closures are offered", () => {
+  const ready = JSON.parse(readFileSync(new URL("runs/index.json", DATA), "utf8")) as string[];
+  const suez: Ask = { close: [1], days: 30, share: 100, speed: 0, seed: 7 };
+  assert.ok(canRun(suez, ready));
+  assert.ok(!canRun({ ...suez, share: 50 }, ready));
+  assert.ok(!canRun({ ...suez, close: [1, 2] }, ready));
 });
 
 test("figures stay short and keep their size", () => {

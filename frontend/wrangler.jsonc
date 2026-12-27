@@ -1,0 +1,6 @@
+// The page is plain files, which Cloudflare serves free and without a traffic limit.
+{
+  "name": "tensorport",
+  "compatibility_date": "2026-12-17",
+  "assets": { "directory": "./out", "not_found_handling": "404-page" }
+}

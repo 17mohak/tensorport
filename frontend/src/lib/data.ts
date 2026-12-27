@@ -208,6 +208,9 @@ function queryOf(a: Ask): string {
   return `close=${a.close.join(",")}&days=${a.days}&share=${a.share}&speed=${a.speed}&seed=${a.seed}`;
 }
 
+/** Whether a scenario can be shown at all: prepared as a file, or simulated by an engine if the page has one. */
+export const canRun = (ask: Ask, ready: string[]) => !!API || ready.includes(keyOf(ask));
+
 /** Set once the engine turns out to have newer counts than the prepared files. */
 let outdated = false;
 

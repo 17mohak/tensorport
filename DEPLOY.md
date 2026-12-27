@@ -1,20 +1,27 @@
 # Deploying
 
-Two parts. The page is plain files and can go live alone; the engine adds closures that were not prepared.
+The page is plain files and can go live alone. An engine is optional: it adds closing several chokepoints at once, partial closures and extra speed.
 
-## 1. The page (any static host)
+## 1. The page, on Cloudflare
 
-```sh
-cd frontend
-npm ci
-NEXT_PUBLIC_API_URL=https://your-engine.example npm run build   # leave the variable out to go without the engine
-```
+`.github/workflows/publish.yml` does everything: every Wednesday and on each push to `main` it fetches the latest counts, tests the engine, prepares all 140 single-chokepoint closures, checks and builds the page, and publishes it. If anything fails, the last version stays up and GitHub emails you.
 
-Upload `frontend/out`. On Vercel: set the root directory to `frontend` and add `NEXT_PUBLIC_API_URL` as an environment variable. The build reads it, so changing it means building again.
+It publishes only once two secrets exist in the repository's settings, under Secrets and variables, Actions:
+
+| Secret | What it is |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | A token made from Cloudflare's "Edit Cloudflare Workers" template |
+| `CLOUDFLARE_ACCOUNT_ID` | Shown on the account's Workers page |
+
+The address is set in `frontend/wrangler.jsonc`. Cloudflare serves static files free and without a traffic limit; the free plan allows 20,000 files of up to 25 MiB, and this uses about 220 files, the largest under 1 MiB.
+
+GitHub switches off scheduled jobs in a public repository after 60 days without a commit. If the page's counts go stale, look there first.
+
+**Any other host:** run `npm ci && npm run build` in `frontend` and upload `out`. Set `NEXT_PUBLIC_API_URL` when building if you run an engine. Without one, the page only offers what is prepared.
 
 ## 2. The engine (any host that runs a container)
 
-Build from `backend/Dockerfile`. It needs about 1 GB of memory. More processor makes answers faster: on two laptop threads a 30-day closure takes about 4 seconds and its range 8 more; the longest, four chokepoints for 90 days, 9 and 15.
+Optional. Build from `backend/Dockerfile`. It needs about 1 GB of memory. More processor makes answers faster: on two laptop threads a 30-day closure takes about 4 seconds and its range 8 more; the longest, four chokepoints for 90 days, 9 and 15.
 
 | Variable | Meaning | Default |
 |---|---|---|
@@ -28,7 +35,7 @@ Health check: `/api/health` says `"ready":true` about 10 seconds after starting.
 
 ## Rebuilding the prepared files
 
-With no engine running, the live map is only as fresh as these files, and it says which weeks they cover. PortWatch adds counts once a week, so to stay current refetch the data (see the README) and run this weekly. Update the fuel price and its date in `frontend/src/lib/money.ts` at the same time.
+The repository holds a small set of closures, enough to run and test the page. `python tools/refresh.py` brings the counts up to date (standard library only); then run this. Update the fuel price and its date in `frontend/src/lib/money.ts` by hand from time to time.
 
 Also run it after changing the engine. It takes about a minute and a half:
 
@@ -39,7 +46,9 @@ java -Xmx1800m -Dloader.main=com.tensorport.cli.BuildSite -cp target/tensorport-
   org.springframework.boot.loader.launch.PropertiesLauncher ../frontend/public/data
 ```
 
+Add `all` at the end for every closure: about 75 MB, half an hour on a small machine, and `-Xmx3g` to be safe. Do not commit that.
+
 ## Before it goes public
 
-- Settle the lane network's licence and the IMF's terms: see [NOTICE.md](NOTICE.md).
+- The lane network's licence is an open question, and it is used with credit: see [NOTICE.md](NOTICE.md). The IMF's terms allow reuse with credit, not commercial use.
 - Open-Meteo's free service is for non-commercial use.
