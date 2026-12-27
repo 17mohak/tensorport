@@ -92,12 +92,13 @@ public final class RunFile {
 
         Demand demand = o.demand();
         int m = ships.size();
-        ByteBuffer kind = buffer(m), from = buffer(m), to = buffer(m), extraNm = buffer(4 * m), extraDays = buffer(4 * m), extraFuel = buffer(4 * m);
+        ByteBuffer kind = buffer(m), from = buffer(m), to = buffer(m), away = buffer(m), extraNm = buffer(4 * m), extraDays = buffer(4 * m), extraFuel = buffer(4 * m);
         for (int v : ships.keySet()) {
             Demand.Order order = r.orders[v];
             kind.put((byte) demand.flows.get(order.flow()).type());
             from.put((byte) demand.origin(order).id());
             to.put((byte) demand.destination(order).id());
+            away.put((byte) (demand.staysOut(order) ? 1 : 0));
             extraNm.putFloat((float) (r.nm[v] - o.normal().nm[v]));
             extraDays.putFloat((float) (r.arrives[v] - o.normal().arrives[v]));
             extraFuel.putFloat((float) (r.fuel[v] - o.normal().fuel[v]));
@@ -105,6 +106,7 @@ public final class RunFile {
         add("shipType", "u8", kind);
         add("shipFrom", "u8", from);
         add("shipTo", "u8", to);
+        add("shipStaysOut", "u8", away);
         add("shipExtraNm", "f32", extraNm);
         add("shipExtraDays", "f32", extraDays);
         add("shipExtraFuel", "f32", extraFuel);

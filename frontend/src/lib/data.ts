@@ -28,6 +28,8 @@ export type Run = Omit<Header, "columns"> & {
   trackStart: Uint32Array;
   legT0: Float32Array; legT1: Float32Array; legA: Float32Array; legB: Float32Array;
   legTrack: Uint16Array; legShip: Uint16Array; legState: Uint8Array;
+  trackNode: Uint16Array;
+  shipStaysOut: Uint8Array;
   shipType: Uint8Array; shipFrom: Uint8Array; shipTo: Uint8Array; shipExtraNm: Float32Array; shipExtraDays: Float32Array; shipExtraFuel: Float32Array;
   laneNormal: Float32Array; laneClosed: Float32Array;
 };
