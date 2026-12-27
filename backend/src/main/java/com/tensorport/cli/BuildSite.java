@@ -12,20 +12,25 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Writes the files the page needs to work with no server: lanes, history, backtests and the common scenarios.
  *
- * <pre>java -cp ... com.tensorport.cli.BuildSite ../frontend/public/data [all | fast]</pre>
+ * <pre>java -cp ... com.tensorport.cli.BuildSite ../frontend/public/data [fast | all]</pre>
  *
- * "fast" leaves out the backtests and prepared closures, which take about a minute.
+ * "fast" leaves out the backtests and prepared closures, which take about a minute. "all" prepares every chokepoint for
+ * every length the page offers, 140 closures and about 75 MB, so the public page needs no engine. That takes a while, and
+ * is meant for the weekly build and not for the repository.
  */
 public final class BuildSite {
 
     private static final int THREADS = 5;
     /** Chokepoints prepared ahead, each closed for 30 days. The page opens on the first. */
     private static final int[] READY = {1, 2, 4, 5, 7, 8, 11};
+    /** Lengths the page offers, in days. Must match DURATIONS in data.ts. */
+    private static final int[] DURATIONS = {6, 14, 30, 60, 90};
 
     public static void main(String[] args) throws IOException {
         Path out = Path.of(args[0]);
@@ -45,8 +50,9 @@ public final class BuildSite {
 
         List<String> ready = new ArrayList<>();
         Model.Era now = model.now();
-        for (int gate : READY) {
-            for (int days : gate == 1 ? new int[] {6, 30} : new int[] {30}) {
+        boolean all = args.length > 1 && args[1].equals("all");
+        for (int gate : all ? IntStream.rangeClosed(1, SeaNetwork.GATES).toArray() : READY) {
+            for (int days : all ? DURATIONS : gate == 1 ? new int[] {6, 30} : new int[] {30}) {
                 Scenario s = Study.closing(List.of(gate), days, 1, 0, 7);
                 String key = RunKey.of(List.of(gate), days, 100, 0, 7);
                 save(out, key, RunFile.write(model.world, Study.run(model, now, s, THREADS), Study.range(model, now, s, THREADS)));

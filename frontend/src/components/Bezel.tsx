@@ -11,10 +11,10 @@ export type BezelHandle = { update: (f: Frame) => void };
 /** What is written on the ring: its longitudes, the index, and on the landing page a counter reading the index. */
 export function Bezel({ ref }: { ref: Ref<BezelHandle> }) {
   const box = useRef<HTMLDivElement>(null), index = useRef<SVGSVGElement>(null), reading = useRef<HTMLDivElement>(null);
-  const labels = useRef<(HTMLSpanElement | null)[]>([]), drums = useRef<(HTMLSpanElement | null)[]>([]), side = useRef<HTMLSpanElement>(null);
+  const labels = useRef<(HTMLSpanElement | null)[]>([]), drums = useRef<(HTMLSpanElement | null)[]>([]), side = useRef<HTMLSpanElement>(null), word = useRef<HTMLSpanElement>(null);
 
   useImperativeHandle(ref, () => ({
-    update({ view: v, dive }) {
+    update({ view: v, dive, whirl }) {
       const lon = v.lon / RAD, depth = v.scale * (v.k + (1 - v.k) * rulerDepth(v.scale)); // the ring's own scale
       box.current?.style.setProperty("--mark", Math.max(11, Math.min(17, 0.046 * depth)).toFixed(1) + "px");
       LONGITUDES.forEach((l, i) => {
@@ -28,6 +28,8 @@ export function Bezel({ ref }: { ref: Ref<BezelHandle> }) {
         reading.current.style.opacity = String(Math.max(0, 1 - dive * 9));
       }
       if (dive > 0.12) return;
+      const order = Math.abs(whirl) > 2.2 ? "Steady" : "Facing"; // what a helmsman is told when the ship swings too fast
+      if (word.current && word.current.textContent !== order) word.current.textContent = order;
       // each drum waits until the one to its right rolls past nine, as real counters do
       let carry = Math.abs(lon) % 10;
       [1, 10, 100].forEach((unit, i) => {
@@ -47,7 +49,7 @@ export function Bezel({ ref }: { ref: Ref<BezelHandle> }) {
       ))}
       <svg ref={index} className="index" viewBox="-12 -40 24 44"><path d="M0-34L10 2H-10Z" fill="#fff" stroke="#000" strokeWidth={2} /></svg>
       <div ref={reading} className="reading">
-        <span className="word">Facing</span>
+        <span className="word" ref={word}>Facing</span>
         <span className="drums">
           {[0, 1, 2].map((i) => (
             <span key={i} className="drum free"><span ref={(el) => { drums.current[i] = el; }}>{"01234567890".split("").map((d, k) => <span key={k}>{d}</span>)}</span></span>

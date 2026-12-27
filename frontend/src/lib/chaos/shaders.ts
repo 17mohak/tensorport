@@ -154,7 +154,7 @@ vec3 sheet(vec3 e, float strength, float facing) {
   dx.x -= floor(dx.x + 0.5); dy.x -= floor(dy.x + 0.5);
   vec4 sh = textureGrad(uShape, uv, dx, dy);
   float px = (abs(dx.x) + abs(dy.x)) * 4096.0 * 0.5, py = (abs(dx.y) + abs(dy.y)) * 2048.0 * 0.5;
-  float coast = drawn((sh.r * 255.0 - 128.0) / 5.0, max(1.0, 0.62 * (px + py)));
+  float coast = drawn((sh.r * 255.0 - 128.0) / 5.0, clamp(0.62 * (px + py), 1.0, 7.0)) * smoothstep(90.0, 30.0, px);
   vec2 deg = vec2(uv.x * 24.0, uv.y * 12.0), dw = vec2(px / 4096.0 * 24.0, py / 2048.0 * 12.0);
   float grid = max(drawn(abs(fract(deg.x + 0.5) - 0.5), dw.x * 0.9) * step(abs(e.y), 0.985), drawn(abs(fract(deg.y + 0.5) - 0.5), dw.y * 0.9));
   float land = smoothstep(0.495, 0.51, sh.r), contour = 0.0;

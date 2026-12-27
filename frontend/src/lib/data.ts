@@ -1,4 +1,5 @@
 import { between, distanceNm } from "./project.ts";
+import { Coast, tidy } from "./tidy.ts";
 
 export type Chokepoint = {
   id: number; name: string; lon: number; lat: number;
@@ -26,6 +27,8 @@ export type Run = Omit<Header, "columns"> & {
   key: string;
   points: Float32Array; // lon, lat, nm, 0 for each track point
   trackStart: Uint32Array;
+  /** The same tracks made fit to look at: see tidy.ts. Everything drawn or clicked uses these. */
+  path: { points: Float32Array; start: Uint32Array };
   legT0: Float32Array; legT1: Float32Array; legA: Float32Array; legB: Float32Array;
   legTrack: Uint16Array; legShip: Uint16Array; legState: Uint8Array;
   trackNode: Uint16Array;
@@ -45,7 +48,8 @@ export function readLanes(buf: ArrayBuffer): Lanes {
   return { lon, lat, ends: new Uint16Array(buf, 8 + 4 * n, 2 * e), gate: new Uint8Array(buf, 8 + 4 * n + 4 * e, e) };
 }
 
-export async function readRun(key: string, raw: ArrayBuffer, lanes: Lanes): Promise<Run> {
+/** Without a coastline the tracks are drawn just as the engine sailed them. */
+export async function readRun(key: string, raw: ArrayBuffer, lanes: Lanes, coast?: Coast): Promise<Run> {
   const magic = new Uint8Array(raw, 0, 2);
   // a host may already have unzipped it, so look before unzipping
   const buf = magic[0] === 0x1f && magic[1] === 0x8b
@@ -72,22 +76,39 @@ export async function readRun(key: string, raw: ArrayBuffer, lanes: Lanes): Prom
       points[4 * i + 2] = nm;
     }
   }
-  return { ...head, ...(col as object), key, points } as Run;
+  const run = { ...head, ...(col as object), key, points, path: { points, start } } as Run;
+  if (coast) {
+    run.path = tidy(run.path, coast);
+    join(run);
+  }
+  return run;
+}
+
+/** A ship that turns off starts a new track; make it start where the old one is now drawn. */
+function join(r: Run) {
+  const last = new Map<number, number>();
+  for (let i = 0; i < r.legShip.length; i++) {
+    const before = last.get(r.legShip[i]);
+    last.set(r.legShip[i], i);
+    if (before === undefined || r.legTrack[before] === r.legTrack[i] || r.legA[i] > 0) continue;
+    r.path.points.set(legPosition(r, before, r.legT1[before]), 4 * r.path.start[r.legTrack[i]]);
+  }
 }
 
 /** Where a leg's ship is on day t, as [lon, lat] in degrees. The vertex shader does the same. */
 export function legPosition(r: Run, leg: number, t: number): [number, number] {
   const f = (t - r.legT0[leg]) / Math.max(1e-6, r.legT1[leg] - r.legT0[leg]);
   const nm = r.legA[leg] + (r.legB[leg] - r.legA[leg]) * f;
-  let lo = r.trackStart[r.legTrack[leg]], hi = r.trackStart[r.legTrack[leg] + 1] - 1;
+  const { points, start } = r.path;
+  let lo = start[r.legTrack[leg]], hi = start[r.legTrack[leg] + 1] - 1;
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
-    if (r.points[4 * mid + 2] <= nm) lo = mid;
+    if (points[4 * mid + 2] <= nm) lo = mid;
     else hi = mid;
   }
-  const a = r.points[4 * lo + 2], b = r.points[4 * hi + 2];
+  const a = points[4 * lo + 2], b = points[4 * hi + 2];
   const g = b > a ? Math.min(1, Math.max(0, (nm - a) / (b - a))) : 0;
-  return between([r.points[4 * lo], r.points[4 * lo + 1]], [r.points[4 * hi], r.points[4 * hi + 1]], g);
+  return between([points[4 * lo], points[4 * lo + 1]], [points[4 * hi], points[4 * hi + 1]], g);
 }
 
 export type Ask = { close: number[]; days: number; share: number; speed: number; seed: number };
@@ -160,19 +181,22 @@ export async function loadStatics() {
     fetch("/data/coastline.json").then((r) => r.json() as Promise<number[][]>),
     fetch("/data/runs/index.json").then((r) => r.json() as Promise<string[]>),
   ]);
+  shore = new Coast(coast);
   return { world, lanes, coast, ready };
 }
 
 export class EngineOffline extends Error {}
 
 const cache = new Map<string, Promise<Run>>();
+/** Set once the coastline has loaded, which is before any run is. */
+let shore: Coast | undefined;
 
 /** Prepared scenarios come from a file; anything else is asked of the engine. */
 export function loadRun(target: Target, ready: string[], lanes: Lanes): Promise<Run> {
   const key = target.kind === "normal" ? "normal" : target.kind === "replay" ? `replay-${target.id}` : keyOf(target.ask);
   let run = cache.get(key);
   if (!run) {
-    run = fetchRun(key, target, ready).then((raw) => readRun(key, raw, lanes));
+    run = fetchRun(key, target, ready).then((raw) => readRun(key, raw, lanes, shore));
     run.catch(() => cache.delete(key));
     cache.set(key, run);
     if (cache.size > 6) cache.delete(cache.keys().next().value!);
@@ -183,6 +207,9 @@ export function loadRun(target: Target, ready: string[], lanes: Lanes): Promise<
 function queryOf(a: Ask): string {
   return `close=${a.close.join(",")}&days=${a.days}&share=${a.share}&speed=${a.speed}&seed=${a.seed}`;
 }
+
+/** Whether a scenario can be shown at all: prepared as a file, or simulated by an engine if the page has one. */
+export const canRun = (ask: Ask, ready: string[]) => !!API || ready.includes(keyOf(ask));
 
 /** Set once the engine turns out to have newer counts than the prepared files. */
 let outdated = false;

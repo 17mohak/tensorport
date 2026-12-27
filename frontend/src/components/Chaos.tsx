@@ -74,6 +74,7 @@ export default function Chaos({ world, lanes, run, lit, from, onTrouble, onLeave
     c.onCrew = (sent) => setNews({ key: performance.now(), text: sent === "no oil" ? "No loose oil there to clean up." : sent === "no crew" ? "All the crews are out. Wait for one to finish."
       : `A crew has sailed from the nearest port. It needs ${Math.max(1, Math.round(sent.days))} ${sent.days < 1.5 ? "day" : "days"}.` });
     c.onSound = (e, spot) => sound.play(e, spot);
+    c.onClean = (at, left) => setNews({ key: performance.now(), text: `${nameOf(at)}: the oil is up and the shore is clean.${left ? "" : " None is left at sea."}` });
     c.onSpent = () => {
       sound.play("refuse");
       setNews({ key: performance.now(), text: "None of those left in this challenge." });
@@ -151,20 +152,18 @@ export default function Chaos({ world, lanes, run, lit, from, onTrouble, onLeave
     const read = () => {
       const c = earth.current;
       if (!c) return;
-      sound.follow(c.asleep ? null : c.heard);
       setPanel({
         game: c.game && { value: c.game.value, stars: c.game.stars, daysLeft: c.game.daysLeft, left: { ...c.game.left } },
         day: c.fleet.now, bill: { ...c.fleet.bill }, settled: c.settled,
         shut: c.fleet.closures.filter((x) => !x.loose).map((x) => ({ id: x.id, name: x.name ?? x.at!, left: x.until - c.fleet.now, of: x.until - x.from })).sort((a, b) => b.id - a.id),
         loose: c.forces.all.map((f) => ({ id: f.id, name: ARSENAL.find((w) => w.id === f.kind)!.name, state: stateOf(f, c.fleet.now), recall: f.kind === "warships" })),
-        oil: c.oil.spilled ? { area: c.oil.area, shore: c.oil.shore, lanes: c.oil.shut, crews: c.oil.crews.map((x) => ({ days: x.since === null ? x.left / OIL.knots / 24 : null })) } : null,
+        oil: c.oil.showing ? { area: c.oil.area, shore: c.oil.black, lanes: c.oil.shut, crews: c.oil.crews.map((x) => ({ days: x.since === null ? x.left / OIL.knots / 24 : null })) } : null,
       });
     };
     const every = setInterval(read, 400);
     return () => {
       clearTimeout(wait);
       clearInterval(every);
-      sound.follow(null);
     };
   }, [lit, ready]);
 
@@ -197,6 +196,7 @@ export default function Chaos({ world, lanes, run, lit, from, onTrouble, onLeave
   const silence = useCallback(() => {
     sound.wake();
     sound.mute(!sound.muted);
+    sound.play("tick");
     setMuted(sound.muted);
   }, []);
   /** Starts a challenge, or goes back to doing as you please. */
@@ -264,10 +264,7 @@ export default function Chaos({ world, lanes, run, lit, from, onTrouble, onLeave
           e.currentTarget.setPointerCapture(e.pointerId);
           down.current = { x: e.clientX, y: e.clientY, far: 0 };
           earth.current?.grab(true);
-          if (tool === "laser" && earth.current?.settled) {
-            earth.current.burn(...at(e));
-            sound.follow(earth.current.heard);
-          }
+          if (tool === "laser" && earth.current?.settled) earth.current.burn(...at(e));
         }}
         onPointerMove={(e) => {
           const d = down.current;
@@ -284,7 +281,6 @@ export default function Chaos({ world, lanes, run, lit, from, onTrouble, onLeave
           down.current = null;
           earth.current?.grab(false);
           earth.current?.burn(null);
-          if (tool === "laser" && earth.current) sound.follow(earth.current.heard);
           if (d && d.far <= 5 && earth.current?.settled) earth.current.click(...at(e));
         }}
         onPointerCancel={() => { down.current = null; earth.current?.grab(false); earth.current?.burn(null); }} />
@@ -293,12 +289,12 @@ export default function Chaos({ world, lanes, run, lit, from, onTrouble, onLeave
         <header>
           <b>Chaos mode</b>
           <p>A game. The sea lanes and what ships do about it are worked out; the weapons are made up.</p>
-          <button type="button" onClick={() => setListing(true)}>Challenges</button>
+          <button type="button" onClick={() => { sound.play("tick"); setListing(true); }}>Challenges</button>
           <button type="button" className="mute" aria-pressed={muted} onClick={silence}>
             <svg viewBox="0 0 24 24" aria-hidden><path d={muted ? "M4 9H8L13 5V19L8 15H4ZM17 9L22 15M22 9L17 15" : "M4 9H8L13 5V19L8 15H4ZM16 9C17.5 10.5 17.5 13.5 16 15M18.5 6.5C22 9.5 22 14.5 18.5 17.5"} /></svg>
             {muted ? "Sound off" : "Sound on"}
           </button>
-          <button type="button" onClick={again}>Start again</button>
+          <button type="button" onClick={() => { sound.play("shut"); again(); }}>Start again</button>
           <button type="button" className="solid" onClick={onLeave}>Leave</button>
         </header>
 
@@ -377,7 +373,7 @@ export default function Chaos({ world, lanes, run, lit, from, onTrouble, onLeave
           <fieldset className="steps">
             <legend className="unseen">Speed</legend>
             {PACES.map(([name, v]) => (
-              <label key={name}><input type="radio" name="chaos-pace" checked={pace === v} onChange={() => setPace(v)} /><span>{name}</span></label>
+              <label key={name}><input type="radio" name="chaos-pace" checked={pace === v} onChange={() => { sound.play("detent"); setPace(v); }} /><span>{name}</span></label>
             ))}
           </fieldset>
         </footer>

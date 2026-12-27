@@ -2,20 +2,24 @@ import { rgb, SHIPS } from "../ships";
 import { type Closure, EARTH_NM, type Fleet, placeOn, type V3 } from "./fleet";
 import { type Challenge, Game, type Result } from "./challenges";
 import { type Force, Forces } from "./forces";
-import { type Effect, LANDING, LAUNCH, type Scene, type Spot } from "./sound";
+import { type Effect, LANDING, LAUNCH, type Spot } from "./sound";
 import { Oil, OIL, readSea } from "./oil";
 import { type Blast, BLASTS, type Tool } from "./weapons";
 import { FINISH, FIRE, GROW, LANES, POINTS, QUAD, SHRINK } from "./shaders";
 
 type Program = { id: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
 type Target = { buffer: WebGLFramebuffer; texture: WebGLTexture; w: number; h: number };
-type Hit = { at: V3; t: number; seed: number; sparks: Float32Array; closure: Closure | null; opened: number; size: number; slow: boolean };
+type Hit = {
+  /** When its water opened and the scar began to close, or 0. */
+  healed: number; at: V3; t: number; seed: number; sparks: Float32Array; closure: Closure | null; opened: number; size: number; slow: boolean };
 /** On its way: over the horizon, or out of the sky. */
 type Shell = { kind: Blast; from: V3; to: V3; t0: number; flight: number; sky: boolean; hit: boolean };
 type Sunk = { kind: Blast; at: V3; closure: Closure; sunk: number; tankers: number };
 
 const BLOOM = 0.07, FIRST = 0.8, GRAIN = 0.015, SMOKE = [0.1, 0.1, 0.1], SHARP = 1.25;
 const SHAPE = "/chaos/shape.webp", SEA = "/chaos/sea.bin";
+/** Seconds a scar takes to close. */
+const HEAL = 9;
 const MAX_HITS = 28, MAX_AREAS = 14, FLIGHT = 1.25, FOCAL = 2.9, TRAIL = 80, FAR = 3.6;
 /** Milliseconds of each frame ships may spend working out new routes. */
 const THINKING = 4;
@@ -97,6 +101,7 @@ export class Chaos {
   private frame = 0;
   private held = false;
   private quality = 1;
+  private sharpened = 0; // when the sharpness last changed
   private timer: { ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number }; query: WebGLQuery | null } | null = null;
   /** Milliseconds the graphics card spent on a recent frame, for checking speed. */
   cost = 0;
@@ -104,6 +109,8 @@ export class Chaos {
   private gone = false;
   private hidden = false;
   private focal = FOCAL;
+  /** Told when a crew has finished, and whether any oil is left anywhere. */
+  onClean: (at: V3, left: boolean) => void = () => {};
 
   constructor(private canvas: HTMLCanvasElement, readonly fleet: Fleet, private still: boolean) {
     const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
@@ -142,6 +149,10 @@ export class Chaos {
     if (this.gone) return m.close();
     this.oil = new Oil(water, this.fleet);
     this.forces = new Forces(this.fleet, this.oil);
+    this.oil.onClean = (at) => {
+      this.onSound("clean", this.spot(at));
+      this.onClean(at, this.oil.count > 0);
+    };
     this.forces.onBlast = (at, kind) => this.blast(at, kind);
     if (m.width > (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)) throw new Error("This graphics card cannot hold the map of the Earth.");
     this.map = gl.createTexture();
@@ -259,6 +270,7 @@ export class Chaos {
     });
     this.targets = [];
     for (let i = 0, a = w, b = h; i < 7 && Math.min(a, b) > 6; i++, a >>= 1, b >>= 1) this.targets.push(this.target(a, b));
+    if (this.map && !this.asleep) this.paint(); // a canvas is blank once resized, and must not be shown that way for even one frame
   }
 
   grab(on: boolean) {
@@ -328,15 +340,6 @@ export class Chaos {
   private spot(at: V3): Spot {
     const w = this.world(at);
     return { pan: w[0] * 0.8, loud: w[2] > 0 ? 0.75 + 0.25 * w[2] : 0.3 };
-  }
-
-  /** What can be heard going on. */
-  get heard(): Scene {
-    const near = (kind: Force["kind"]) => Math.max(0, ...this.forces.all.filter((f) => f.kind === kind).map((f) => f.power * this.spot(f.at).loud));
-    return {
-      fires: this.hits.filter((h) => h.size > 0.3 && this.time - h.t < 45).length, storm: near("hurricane"), eruption: near("volcano"),
-      submarines: this.forces.all.filter((f) => f.kind === "submarine").length, laser: !!this.beam,
-    };
   }
 
   /** Begins a challenge on a fresh planet, or with null goes back to doing as you please. */
@@ -461,7 +464,7 @@ export class Chaos {
       const flat = norm([side[0] - at[0] * k, side[1] - at[1] * k, side[2] - at[2] * k]), up = 0.35 + 0.9 * (1 - out) * Math.abs(Math.sin(a)) + 0.25;
       sparks.set([flat[0] * out + at[0] * up, flat[1] * out + at[1] * up, flat[2] * out + at[2] * up, 0.35 + Math.random() * 0.75], 4 * i);
     }
-    const { nm, days, size } = BLASTS[kind], hit: Hit = { at, t: this.time, seed: Math.random(), sparks, closure: null, opened: -1, size, slow: kind === "eruption" };
+    const { nm, days, size } = BLASTS[kind], hit: Hit = { at, t: this.time, seed: Math.random(), sparks, closure: null, opened: -1, size, slow: kind === "eruption", healed: 0 };
     if (this.hits.length === MAX_HITS) { // the oldest makes room, a torpedo's before a missile's
       const [old] = this.hits.splice(Math.max(0, this.hits.findIndex((h) => !h.closure)), 1);
       if (old.closure) this.fleet.open(old.closure.id);
@@ -504,6 +507,8 @@ export class Chaos {
       this.blast(m.to, m.kind);
     }
     this.shells = this.shells.filter((m) => this.time - m.t0 < m.flight + 2.5);
+    for (const h of this.hits) if (!h.healed && (h.closure ? this.fleet.now >= h.closure.until : this.time - h.t > 14)) h.healed = this.time;
+    this.hits = this.hits.filter((h) => !h.healed || this.time - h.healed < HEAL);
     this.measure(() => this.paint());
   };
 
@@ -527,10 +532,11 @@ export class Chaos {
         this.cost = this.cost ? this.cost * 0.9 + ms * 0.1 : ms;
         // a sudden heavy frame is answered at once, a slow drift gently
         const next = ms > 24 && this.quality > 0.42 ? Math.max(0.42, this.quality * Math.max(0.5, Math.sqrt(14 / ms)))
-          : this.cost > 15 && this.quality > 0.48 ? this.quality * 0.88 : this.cost < 8 && this.quality < 1 ? Math.min(1, this.quality * 1.1) : this.quality;
+          : this.cost > 15 && this.quality > 0.48 ? this.quality * 0.88 : this.cost < 8 && this.quality < 1 && this.time - this.sharpened > 4 ? Math.min(1, this.quality * 1.1) : this.quality;
         if (next !== this.quality) {
           this.cost = Math.min(this.cost, ms) * (next / this.quality) ** 2;
           this.quality = next;
+          this.sharpened = this.time;
           this.resize();
         }
       }
@@ -578,8 +584,8 @@ export class Chaos {
       a.set([...h.at, h.slow ? time - Math.min(age(h), 3 + (age(h) - 3) * 0.16) : h.t], 4 * i);
       if (h.opened === Infinity && !this.fleet.closures.includes(h.closure!)) h.opened = time;
       b.set([h.opened < 0 ? 0 : h.closure!.radius, h.seed, h.opened === Infinity ? 1 : Math.max(0, 1 - (time - h.opened) / 2), h.size], 4 * i);
-      const old = time - a[4 * i + 3], big = Math.min(Math.abs(h.size), 1.6);
-      fires.set([(0.14 * (1 - Math.exp(-old * 3)) + 0.62 * (1 - Math.exp(-old * 0.075))) * big, 0.35 + 0.65 * Math.exp(-old * 0.02), big], 3 * i);
+      const old = time - a[4 * i + 3], big = Math.min(Math.abs(h.size), 1.6), left = h.healed ? Math.max(0, 1 - (time - h.healed) / HEAL) : 1; // once its water is open again, the scar closes
+      fires.set([(0.14 * (1 - Math.exp(-old * 3)) + 0.62 * (1 - Math.exp(-old * 0.075))) * big * left, (0.35 + 0.65 * Math.exp(-old * 0.02)) * left, big], 3 * i);
     });
     gl.uniform4fv(u["uHit[0]"], a);
     gl.uniform4fv(u["uKind[0]"], b);

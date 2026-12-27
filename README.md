@@ -1,4 +1,6 @@
-# TensorPort
+# Not for Navigation
+
+The repository keeps its first name, TensorPort.
 
 **If a shipping chokepoint closes, what does it cost?**
 
@@ -31,7 +33,7 @@ Other checks:
 - **Fit to normal traffic:** 0.9% total error over 2,080 transits a day.
 - **Hidden chokepoints:** leave one chokepoint out and predict it from the other 27, and the median error is about 40%. Suez comes out at 80 against 74, the Cape at 25 against 49.
 
-The page `/model` shows the misses in full.
+The page `/model` shows the misses in full, and `/story` tells how it was built.
 
 ## Run it
 
@@ -44,7 +46,7 @@ cd frontend && npm install && npm run dev # the page, on http://localhost:3000
 
 Or, with Docker: `docker compose up --build`, then open http://localhost:3000.
 
-The page also works with no engine. Eight closures, both replays and the live data's last copy are saved as files. The engine is needed only for other combinations.
+The page also works with no engine. Eight closures, both replays and the live data's last copy are saved as files, and it only offers what it has. The public build prepares all 140: every chokepoint, for each of five lengths. A weekly job makes it with the newest counts (`.github/workflows/publish.yml`, explained in [DEPLOY.md](DEPLOY.md)). The engine is needed only to close several at once, partly, or with faster ships.
 
 Tests:
 
@@ -61,13 +63,17 @@ cd frontend && npm test && npm run lint && npm run typecheck
 | Voyages | Counts say how many ships passed, not where they were going. The model picks the voyages closest to a simple trade pattern that still add up to the counts: a maximum-entropy fit, solved by Newton's method on 28 unknowns per ship type | `Calibrator` |
 | Simulation | Discrete events: departures, arrivals, canal queues. Each ship takes whichever is sooner, a detour or the wait. The same seed gives the same ships | `Simulator` |
 | Range | Nine runs with other seeds and settings; the range is the middle of them | `Study`, `Ensemble` |
-| Page | WebGL 2, no libraries. Globe and map are one sheet whose curvature goes from 1 to 0. The ring round the globe unrolls with it into a ruler of longitudes. A ship is a few legs along a track, so the graphics card works out every position and you can scrub freely | `frontend/src/lib` |
+| Page | WebGL 2, no libraries. Globe and map are one sheet whose curvature goes from 1 to 0. The ring round the globe unrolls with it into a ruler of longitudes. A ship is a few legs along a track, so the graphics card works out every position, and the trail behind it, and you can scrub freely. Tracks are tidied for drawing only (`tidy.ts`): shortcuts into port where no land is in the way, and rounded corners | `frontend/src/lib` |
 
 The API: `GET /api/run?close=1,4&days=30&share=100&speed=0&seed=7`, `/api/range` with the same parameters, `/api/today`, `/api/now`, `/api/live`, `/api/health`.
 
 The engine reads the counts every hour. When new ones appear it fits the voyages again, and an open page stops using its prepared files and asks for the new traffic.
 
-Refresh the data with `python tools/fetch_data.py raw`, `pdftotext raw/pub151.pdf raw/pub151.txt`, `python tools/build_data.py raw` (needs numpy and scipy), then `BuildSite` as described in [DEPLOY.md](DEPLOY.md).
+For newer counts alone, run `python tools/refresh.py` (standard library only). To rebuild all the data, use `python tools/fetch_data.py raw`, `pdftotext raw/pub151.pdf raw/pub151.txt`, `python tools/build_data.py raw` (needs numpy and scipy), then `BuildSite` as described in [DEPLOY.md](DEPLOY.md).
+
+### The front page
+
+The gauges read real counts, and the pointer acts on them as a magnet (`frontend/src/lib/needles.ts`). Only the needles are fooled; the printed numbers never move. On the globe, ships go round the pointer as they would round a closed strait. All of it is off for anyone who asks their system for less motion.
 
 ### Chaos mode
 
@@ -75,7 +81,7 @@ Lift the red cover on the landing page, turn the key and hold the button. It is 
 
 Tankers that sink spill oil (`frontend/src/lib/chaos/oil.ts`). It drifts on average currents measured by NOAA's drifting buoys, blackens the coasts it reaches, and shuts the lanes it lies thick on. Crews you send from the nearest port ring it with a boom and skim it off. The currents are real yearly averages; how much each ship spills, how fast oil fades and how quickly a crew works are rules of the game. No buoy has covered the Red Sea, the Persian Gulf, the Malacca Strait or the English Channel, so oil only spreads there. `tools/build_earth.py` and `tools/build_currents.py` rebuild the maps.
 
-There are eight challenges, each a limited set of weapons and something to measure. They are plain data in `frontend/src/lib/chaos/challenges.ts`, and a test plays every one to check that it can be won and that doing nothing does not win it. Stars are kept in your browser only. All sound is made on the spot by `sound.ts`; there are no recordings. It has a mute button, and the live map is silent.
+There are eight challenges, each a limited set of weapons and something to measure. They are plain data in `frontend/src/lib/chaos/challenges.ts`, and a test plays every one to check that it can be won and that doing nothing does not win it. Stars are kept in your browser only. Sounds are short public-domain recordings, layered by `tools/build_sounds.py` and played by `sound.ts` only when something happens. There is a mute button, and the live map is silent.
 
 ## Limits
 

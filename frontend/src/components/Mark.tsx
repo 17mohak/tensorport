@@ -1,7 +1,12 @@
-import { OUTLINES, SHIPS } from "@/lib/ships";
+import { SHIPS } from "@/lib/ships";
 
-/** One ship type as it is drawn on the map. */
-export function Mark({ type, coloured }: { type: number; coloured: boolean }) {
-  const ink = coloured ? SHIPS[type].colour : "#fff";
-  return <svg className="glyph" viewBox="-11 -11 22 22" aria-hidden><path d={OUTLINES[type]} fill={ink} stroke={type ? "none" : "#000"} strokeWidth={1.6} /></svg>;
+/** One ship as it is drawn on the map: a light with a trail, in its type's colour. */
+export function Mark({ type }: { type: number }) {
+  const ink = SHIPS[type].colour;
+  return (
+    <svg className="glyph" viewBox="0 0 20 16" aria-hidden>
+      <path d="M1 8L14 6.4V9.6Z" fill={ink} opacity={0.6} />
+      <circle cx={15.5} cy={8} r={3} fill={ink} />
+    </svg>
+  );
 }

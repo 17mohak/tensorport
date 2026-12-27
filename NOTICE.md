@@ -14,6 +14,8 @@
 | Coastline, also in the chaos mode maps | [Natural Earth](https://www.naturalearthdata.com), 1:50m | Public domain |
 | Waves | [Open-Meteo](https://open-meteo.com) | CC BY 4.0; the free service is for non-commercial use |
 | B612 typeface (`frontend/src/fonts`) | [Polarsys B612](https://github.com/polarsys/b612), drawn for Airbus cockpit displays | SIL Open Font License 1.1 |
+| Special Gothic Expanded One typeface (`frontend/src/fonts`) | [Google Fonts](https://fonts.google.com/specimen/Special+Gothic+Expanded+One) | SIL Open Font License 1.1 |
+| Chaos mode: sound effects (`frontend/public/chaos/sounds.bin`) | Layered and cut by `tools/build_sounds.py` from sets on OpenGameArt: [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx), [100 CC0 SFX #2](https://opengameart.org/content/100-cc0-sfx-2), [metal and wood](https://opengameart.org/content/100-cc0-metal-and-wood-sfx), [bangs](https://opengameart.org/content/25-cc0-bang-firework-sfx), [water](https://opengameart.org/content/40-cc0-water-splash-slime-sfx), [sci-fi](https://opengameart.org/content/50-cc0-sci-fi-sfx), Kenney's [interface](https://opengameart.org/content/interface-sounds) and [sci-fi sounds](https://opengameart.org/content/sci-fi-sounds), [naval battle](https://opengameart.org/content/tiny-naval-battle-sounds-set), [chunky explosion](https://opengameart.org/content/chunky-explosion), [sonar ping](https://opengameart.org/content/sonar-ping) | CC0, no credit required |
 | Tropical cyclones | [GDACS](https://www.gdacs.org) | Indicative only, credit GDACS |
 
 The look follows [Globe To Map Transform](https://v0.app/templates/globe-to-map-transform-99MAOQptgL3) by jshguo. None of its code was used.

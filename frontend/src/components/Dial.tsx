@@ -20,7 +20,7 @@ export function Dial({ name, value, mark, max = 100, says }: Props) {
           return <text key={i} x={(Math.cos(a) * 62).toFixed(2)} y={(Math.sin(a) * 62 + 5).toFixed(2)} textAnchor="middle" fontSize={14} fill="#c4c4c4">{v}</text>;
         })}
         <path d="M0-76l-7 13h14z" fill="#000" stroke="#fff" strokeWidth={1.8} transform={`rotate(${angle(mark)})`} />
-        <g className="needle" style={{ "--from": `${angle(mark)}deg`, "--to": `${angle(value)}deg` } as CSSProperties}>
+        <g className="needle" data-at={angle(value).toFixed(2)} style={{ "--from": `${angle(mark)}deg`, "--to": `${angle(value)}deg` } as CSSProperties}>
           <path d="M-3.6 14L-1.4-88H1.4L3.6 14Z" fill="#fff" />
         </g>
         <circle r={8} fill="#000" stroke="#fff" strokeWidth={2.4} />

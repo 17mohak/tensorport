@@ -1,3 +1,4 @@
+import { NAME, SITE } from "@/lib/name";
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
@@ -8,9 +9,19 @@ const cockpit = localFont({
   src: [{ path: "../fonts/b612-400.woff2", weight: "400" }, { path: "../fonts/b612-700.woff2", weight: "700" }],
 });
 
+/** Special Gothic Expanded One, like the name along a hull. For headlines and the name only. SIL Open Font License. */
+const hull = localFont({ variable: "--hull", src: "../fonts/special-gothic-expanded.woff2", weight: "400" });
+
+const TITLE = `${NAME}: if a chokepoint closes, what does it cost?`;
+const ABOUT = "Close a shipping chokepoint and see what it costs in miles, days, fuel and CO2. Simulated ships, fitted to real counts and tested against the Red Sea and Hormuz.";
+
 export const metadata: Metadata = {
-  title: "TensorPort: if a chokepoint closes, what does it cost?",
-  description: "Close a shipping chokepoint and see what it costs in miles, days, fuel and CO2. A simulation fitted to real traffic and tested against the Red Sea and Hormuz.",
+  metadataBase: new URL(SITE),
+  title: TITLE,
+  description: ABOUT,
+  authors: [{ name: "Mohak Mandwani", url: "https://mohak.codes" }],
+  openGraph: { type: "website", siteName: NAME, title: TITLE, description: ABOUT, url: "/" },
+  twitter: { card: "summary_large_image" },
 };
 
 /** A shared link goes straight to the map, so the landing page is hidden before the first paint. */
@@ -20,7 +31,7 @@ export const viewport: Viewport = { themeColor: "#000000" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={cockpit.variable} suppressHydrationWarning>
+    <html lang="en" className={`${cockpit.variable} ${hull.variable}`} suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: DIRECT }} /></head>
       <body>{children}</body>
     </html>
