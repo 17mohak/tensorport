@@ -1,20 +1,22 @@
 import type { Facts } from "@/lib/facts";
 import { Dial } from "./Dial";
-import type { ComponentProps } from "react";
+import { Fragment, type ComponentProps, type CSSProperties } from "react";
 import { Console } from "./Console";
 import type { RedSwitch } from "./RedSwitch";
 
 const ships = (v: number) => (v < 10 ? v.toFixed(1) : Math.round(v).toString());
 
+const HEADLINE = "If a chokepoint closes, what does it cost?";
+
 export function Hero({ facts, onEnter, red }: { facts: Facts; onEnter: () => void; red: ComponentProps<typeof RedSwitch> }) {
   return (
     <div className="hero">
       <section className="head">
-        <h1>If a chokepoint closes, what does it cost?</h1>
+        <h1>{HEADLINE.split(" ").map((w, i) => <Fragment key={i}>{i > 0 && " "}<span className="word" style={{ "--n": i } as CSSProperties}><span>{w}</span></span></Fragment>)}</h1>
         <p>Close a strait and see the extra miles, days, fuel and CO₂. Ships are simulated, and fitted to real counts at 28 chokepoints.</p>
         <button type="button" className="solid big" onClick={onEnter}>Open the live map</button>
       </section>
-      <Console facts={facts} red={red} />
+      <div className="bay"><Console facts={facts} red={red} /></div>
     </div>
   );
 }

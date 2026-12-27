@@ -24,15 +24,26 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image" },
 };
 
-/** A shared link goes straight to the map, so the landing page is hidden before the first paint. */
-const DIRECT = `if(location.pathname==="/"&&location.search)document.documentElement.dataset.direct=""`;
+/**
+ * Decided before the first paint. A shared link goes straight to the map, so the landing page is hidden. Otherwise the
+ * landing page starts dark for its opening, unless the visitor prefers less motion or is coming back from another page
+ * here. If the globe never arrives, the lights come on without it.
+ */
+const START = `(function(){
+if(location.pathname!=="/")return;
+var d=document.documentElement.dataset,n=performance.getEntriesByType("navigation")[0],t=n?n.type:"navigate";
+if(location.search){d.direct="";return}
+if(matchMedia("(prefers-reduced-motion: reduce)").matches||t==="back_forward"||t!=="reload"&&document.referrer.indexOf(location.origin+"/")===0)return;
+d.boot="wait";
+setTimeout(function(){delete d.boot},9000);
+})()`;
 
 export const viewport: Viewport = { themeColor: "#000000" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" className={`${cockpit.variable} ${hull.variable}`} suppressHydrationWarning>
-      <head><script dangerouslySetInnerHTML={{ __html: DIRECT }} /></head>
+      <head><script dangerouslySetInnerHTML={{ __html: START }} /></head>
       <body>{children}</body>
     </html>
   );

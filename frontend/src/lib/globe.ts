@@ -13,8 +13,18 @@ const TURN_PER_SECOND = 2.2 * RAD;
 const DIVE_SECONDS = 4.4;
 const LANDING_LAT = 16 * RAD, GLOBE_LAT = 16 * RAD, MAP_LAT = 0;
 
+/** The opening, in seconds: the ring lights, the world draws itself, then the globe swings out to the right edge. */
+const OPENING = { sweep: [0, 0.95], dawn: [0.3, 2.2], home: [1.6, 3.1], page: 2.15, whirl: 1.3, lon: -45 * RAD } as const;
+const LIT = 9; // more than any angle: everything shows
+
 /** `dive` runs from 0, half the globe at the right edge, to 1, in place for the live map. */
-export type Frame = { view: View; time: number; dive: number; whirl: number };
+export type Frame = {
+  view: View; time: number; dive: number; whirl: number;
+  /** In the opening: how far round the ring has lit, in radians, and 0 to 1 as the globe swings out to its place. */
+  sweep: number; home: number;
+  /** Time for the rest of the page to come up: the globe is out of its way. */
+  clear: boolean;
+};
 
 const part = (v: number, from: number, to: number) => Math.max(0, Math.min(1, (v - from) / (to - from)));
 /** Starts and stops gently. */
@@ -71,6 +81,10 @@ export class Globe {
   private away = { x: 0, y: 0, now: 0, goal: 0 };
   private width = 1;
   private height = 1;
+  /** Seconds into the opening, below 0 while it waits to be raised, and null once it is over. */
+  private opening: number | null = null;
+  private centred = false;
+  private rush = 1;
   private frame = 0;
   private last = 0;
   private dirty = true;
@@ -87,6 +101,7 @@ export class Globe {
     this.head = this.build(HEAD, SAIL_NAMES);
     this.bezel = this.build(BEZEL);
     this.dive = this.diveGoal = landing ? 0 : 1;
+    if (landing && !still) this.opening = -1;
     this.coast = this.hairlines(coast);
     this.grid = this.hairlines(graticule());
     const turn = new Float32Array(257).map((_, i) => (i / 256) * 2 * Math.PI);
@@ -103,6 +118,30 @@ export class Globe {
   destroy() {
     cancelAnimationFrame(this.frame);
     this.release();
+  }
+
+  /** Starts the opening: from the middle of the screen, or with the globe already in its place. */
+  raise(centred: boolean) {
+    if (this.opening === null || this.opening >= 0) return;
+    this.opening = 0;
+    this.centred = centred;
+    if (centred) {
+      this.lon = OPENING.lon;
+      this.whirl = OPENING.whirl;
+    }
+    this.dirty = true;
+  }
+
+  /** Someone would rather get on with it. */
+  hurry() {
+    this.rush = 3.5;
+  }
+
+  private opened(name: "sweep" | "dawn" | "home") {
+    if (this.opening === null) return 1;
+    if (this.opening < 0) return 0;
+    if (name === "home" && !this.centred) return 1;
+    return part(this.opening, OPENING[name][0], OPENING[name][1]);
   }
 
   /** Whether it is a map, or on its way to being one. */
@@ -253,9 +292,12 @@ export class Globe {
     const live = mix(Math.log(map), Math.log(globe), k), push = 1 + 0.22 * Math.sin(Math.PI * part(u, 0, 0.66)) ** 2;
     const scale = Math.exp(mix(live, Math.log(landing), away)) * push * this.zoom;
     const liveY = wide ? -foot / 2 + 10 * (1 - k) : h * mix(0.07, 0.04, k); // below the two lines of links
+    // the opening holds the globe in the middle, coming closer, then lets it swing out
+    const home = ease(this.opened("home")), swing = 1 + 0.12 * Math.sin(Math.PI * home) ** 2;
+    const middle = Math.min(w, h) * 0.33 * mix(0.8, 1, ease(part(this.opening ?? 0, 0, OPENING.home[1])));
     return {
-      k, scale, width: w, height: h, lon: this.lon, lat: u >= 1 ? this.lat : mix(MAP_LAT, LANDING_LAT, k),
-      shiftX: (w / 2) * away, shiftY: mix(liveY, wide ? -40 : h * 0.04, away), turn: (Math.PI / 2) * away,
+      k, scale: home < 1 ? Math.exp(mix(Math.log(middle), Math.log(scale), home)) * swing : scale, width: w, height: h, lon: this.lon, lat: u >= 1 ? this.lat : mix(MAP_LAT, LANDING_LAT, k),
+      shiftX: (w / 2) * away * home, shiftY: mix(liveY, wide ? -40 : h * 0.04, away) * home, turn: (Math.PI / 2) * away * home,
       floor: wide ? h / 2 - liveY - foot - 24 : h / 2 - liveY - 34,
     };
   }
@@ -294,6 +336,11 @@ export class Globe {
     if (this.run && this.pace > 0) {
       this.time += dt * this.pace;
       if (this.time >= this.run.days) this.time = this.run.closed.length ? this.run.days - 0.001 : 0;
+      this.dirty = true;
+    }
+    if (this.opening !== null) {
+      if (this.opening >= 0) this.opening += Math.min(dt, 0.05) * this.rush; // a slow first frame must not skip it
+      if (this.opening > OPENING.home[1]) this.opening = null;
       this.dirty = true;
     }
     if (this.dive !== this.diveGoal) {
@@ -342,9 +389,18 @@ export class Globe {
     if (!this.dirty || this.asleep) return;
     this.dirty = false;
     this.paint();
-    this.onFrame({ view: this.view(), time: this.time, dive: this.dive, whirl: this.whirl });
+    this.onFrame({ view: this.view(), time: this.time, dive: this.dive, whirl: this.whirl,
+      sweep: this.ringLit(), home: this.opened("home"), clear: this.opening === null || this.opening >= OPENING.page });
   };
   private unrolled = 0;
+
+  /** How far round the ring has lit, and how far the world has been drawn. */
+  private ringLit() {
+    return this.opening === null ? LIT : ease(this.opened("sweep")) * (Math.PI + 0.1);
+  }
+  private dawn() {
+    return this.opening === null ? LIT : this.opened("dawn") ** 1.4 * (Math.PI + 1);
+  }
 
   /** How far the closure's effects have spread, and how strongly they show, on this day. */
   private spread(): { reach: number; shut: number } {
@@ -356,7 +412,7 @@ export class Globe {
 
   private paint() {
     const { gl } = this, v = this.view(), k = Math.max(v.k, FLAT);
-    const dpr = this.canvas.width / this.width;
+    const dpr = this.canvas.width / this.width, dawn = this.dawn(), sweep = this.ringLit();
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.clear(gl.COLOR_BUFFER_BIT);
     const start = (p: Program) => {
@@ -366,6 +422,7 @@ export class Globe {
       gl.uniform2f(p.u("uToClip"), (2 * v.scale) / v.width, (2 * v.scale) / v.height);
       gl.uniform2f(p.u("uShift"), (2 * v.shiftX) / v.width, (-2 * v.shiftY) / v.height);
       gl.uniform3f(p.u("uAway"), (this.away.x - v.width / 2 - v.shiftX) / v.scale, (v.height / 2 + v.shiftY - this.away.y) / v.scale, (this.away.now * 120) / v.scale);
+      gl.uniform1f(p.u("uDawn"), dawn);
     };
     start(this.line);
     gl.uniform1f(this.line.u("uBack"), 0.35);
@@ -378,7 +435,7 @@ export class Globe {
     gl.drawArrays(gl.LINES, 0, this.coast.count);
     if (v.k > 0.3) {
       start(this.rim);
-      gl.uniform1f(this.rim.u("uAlpha"), 0.45 * Math.max(0, (v.k - 0.3) / 0.7) ** 2);
+      gl.uniform1f(this.rim.u("uAlpha"), 0.45 * Math.max(0, (v.k - 0.3) / 0.7) ** 2 * Math.min(1, sweep / Math.PI));
       gl.bindVertexArray(this.circle.vao);
       gl.drawArrays(gl.LINE_STRIP, 0, this.circle.count);
     }
@@ -387,6 +444,7 @@ export class Globe {
     gl.uniform1f(this.bezel.u("uScale"), v.scale);
     gl.uniform1f(this.bezel.u("uFloor"), v.floor);
     gl.uniform1f(this.bezel.u("uCurl"), v.k);
+    gl.uniform1f(this.bezel.u("uSweep"), sweep);
     gl.uniform2f(this.bezel.u("uTurn"), Math.cos(v.turn), Math.sin(v.turn));
     gl.uniform1f(this.bezel.u("uAlpha"), mix(0.62, 1, v.turn / (Math.PI / 2)));
     gl.bindVertexArray(this.ringVao.vao);

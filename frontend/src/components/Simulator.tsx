@@ -36,6 +36,9 @@ type Statics = Awaited<ReturnType<typeof loadStatics>>;
 const FIRST: Ask = { close: [1], days: 30, share: 100, speed: 0, seed: 7 };
 
 const TOURED = "tensorport-toured";
+/** The opening shows the logo (data-boot="wait"), then the globe alone ("draw"), then everything. layout.tsx starts it. */
+const LOGO_FOR = 1100; // milliseconds from the start of the visit, so the needle is seen to settle
+
 const toured = () => { try { return localStorage.getItem(TOURED) !== null; } catch { return false; } };
 
 /** Chokepoints labelled at all times on a wide screen; the rest are named on hover. */
@@ -102,6 +105,7 @@ export function Simulator({ facts }: { facts: Facts }) {
   const place = useCallback((frame: Frame) => {
     const { view, time, dive } = frame;
     bezel.current?.update(frame);
+    if (frame.clear && document.documentElement.dataset.boot === "draw") delete document.documentElement.dataset.boot;
     if (stageNow.current === "diving" && dive >= PANELS_AT) {
       moveTo("live");
       if (offer.current) setTour(1);
@@ -178,6 +182,7 @@ export function Simulator({ facts }: { facts: Facts }) {
     let gone = false;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const resize = new ResizeObserver(() => globe.current?.resize());
+    requestAnimationFrame(() => requestAnimationFrame(() => { document.documentElement.dataset.ready = ""; })); // the logo is up: paint the rest behind it
     loadStatics().then((data) => {
       if (gone || !canvas.current) return;
       const chaos = inChaos() && !tooSmall(), direct = location.search !== "" && !inChaos();
@@ -191,7 +196,15 @@ export function Simulator({ facts }: { facts: Facts }) {
       resize.observe(canvas.current);
       setStatics(data);
       const link = parseLink(location.search);
-      open(link.target, data, link.day, direct ? link.flat : null);
+      open(link.target, data, link.day, direct ? link.flat : null).finally(() => {
+        const page = document.documentElement, full = page.dataset.boot === "wait";
+        setTimeout(() => {
+          if (gone) return;
+          const centred = page.dataset.boot === "wait"; // unless it took so long that the page went ahead without it
+          if (centred) page.dataset.boot = "draw";
+          globe.current?.raise(centred);
+        }, full ? Math.max(0, LOGO_FOR - performance.now()) : 0);
+      });
       const opened = wanted.current;
       loadLive().then((l) => !gone && setLive(l));
       loadNow().then(({ now: n, newer }) => {
@@ -205,6 +218,7 @@ export function Simulator({ facts }: { facts: Facts }) {
       });
     }).catch((e) => {
       if (gone) return;
+      delete document.documentElement.dataset.boot;
       setBusy(false);
       setTrouble(e instanceof Error ? e.message : "The page could not load its data.");
     });
@@ -382,6 +396,14 @@ export function Simulator({ facts }: { facts: Facts }) {
     };
   }, []);
 
+  // the opening goes faster for anyone who starts using the page
+  useEffect(() => {
+    const hurry = () => globe.current?.hurry();
+    const signs = ["pointerdown", "keydown", "wheel", "touchmove"] as const;
+    signs.forEach((s) => addEventListener(s, hurry, { passive: true }));
+    return () => signs.forEach((s) => removeEventListener(s, hurry));
+  }, []);
+
   // dragging, pinching and picking a ship
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const moved = useRef(0);
@@ -455,6 +477,7 @@ export function Simulator({ facts }: { facts: Facts }) {
 
   return (
     <>
+    <div className="boot" aria-hidden><Logo /><p>Finding north.</p></div>
     <main className="app" data-stage={stage} data-tour={(inLive && tour) || undefined}>
       <header className="top">
         <Link className="name" href="/" onClick={(e) => {

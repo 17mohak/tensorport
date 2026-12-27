@@ -22,6 +22,13 @@ vec2 dodge(vec2 p) {
   float r = length(d), t = max(0.0, 1.0 - r / max(uAway.z, 1e-6));
   return p + (r > 1e-6 ? d / r : vec2(0.0, 1.0)) * uAway.z * 0.5 * t * t;
 }
+uniform float uDawn; // how far the opening's wave has spread from Suez, in radians
+/** The world draws itself outwards from Suez: 0 ahead of the wave, brightest on its edge, 1 behind it. */
+float dawn(vec2 at) {
+  const vec3 suez = vec3(0.7299, 0.4604, 0.5055);
+  float gone = uDawn - acos(clamp(dot(vec3(cos(at.y) * cos(at.x), cos(at.y) * sin(at.x), sin(at.y)), suez), -1.0, 1.0));
+  return smoothstep(0.0, 0.1, gone) * (1.0 + 4.0 * exp(-7.0 * max(gone, 0.0)));
+}
 float near(float facing) { return smoothstep(-0.03, 0.1, facing); }
 `;
 
@@ -37,7 +44,7 @@ uniform float uBack;
 out float vLight;
 void main() {
   vec3 p = sheet(aPlace.x, aPlace.z, aPlace.y);
-  vLight = mix(uBack, 1.0, near(p.z));
+  vLight = mix(uBack, 1.0, near(p.z)) * dawn(aPlace.xy);
   gl_Position = clip(p.xy);
 }`,
   fragment: `${FRAGMENT}
@@ -102,7 +109,7 @@ void main() {
   vec2 at = mix(pa, pb, aCorner.x) + vec2(-along.y, along.x) * aCorner.y * half_;
   vAcross = aCorner.y * half_;
   vMiles = aWhere.x + aCorner.x * distance(a.xy, b.xy) * 3440.0;
-  vStyle = vec2(light * mix(0.13, 1.0, near(min(a.z, b.z))), dashed);
+  vStyle = vec2(light * mix(0.13, 1.0, near(min(a.z, b.z))) * dawn(vec2(mid, (aEnds.y + aEnds.w) * 0.5)), dashed);
   gl_Position = light <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : vec4(at / uPixels * 2.0 + uShift, 0.0, 1.0);
 }`,
   fragment: `${FRAGMENT}
@@ -128,6 +135,8 @@ uniform float uScale;
 uniform float uFloor;
 uniform float uCurl; // the curvature again, but able to reach zero
 uniform vec2 uTurn; // cosine and sine
+uniform float uSweep; // in the opening, how far round from the index the ring has lit, in radians
+out float vLit;
 out float vAcross;
 out float vHalf;
 vec2 ring(float d, float rho) {
@@ -139,6 +148,8 @@ vec2 ring(float d, float rho) {
 }
 void main() {
   float mid = (aEnds.x + aEnds.z) * 0.5, turned = wrap(mid - uCentre.x);
+  float lit = uSweep - abs(turned);
+  vLit = smoothstep(0.0, 0.05, lit) * (1.0 + 2.0 * exp(-6.0 * max(lit, 0.0)));
   vec2 a = ring(turned + aEnds.x - mid, aEnds.y), b = ring(turned + aEnds.z - mid, aEnds.w);
   vec2 along = normalize(b - a);
   vHalf = aWidth * 0.5 + 0.75;
@@ -147,11 +158,12 @@ void main() {
   gl_Position = vec4(at / uPixels * 2.0 + uShift, 0.0, 1.0);
 }`,
   fragment: `${FRAGMENT}
+in float vLit;
 in float vAcross;
 in float vHalf;
 uniform float uAlpha;
 out vec4 colour;
-void main() { colour = vec4(1.0, 1.0, 1.0, uAlpha * (1.0 - smoothstep(vHalf - 1.2, vHalf, abs(vAcross)))); }`,
+void main() { colour = vec4(1.0, 1.0, 1.0, uAlpha * vLit * (1.0 - smoothstep(vHalf - 1.2, vHalf, abs(vAcross)))); }`,
 };
 
 /** Where a ship was at a moment, found along its track. Shared by the trail and the light at its head. */
@@ -217,7 +229,7 @@ void main() {
   float keen = aShip.z > 0.5 ? 1.0 : 0.0, fade = max(0.0, 1.0 - age);
   vHalf = uDpr * (mix(0.45, 1.0, fade) * mix(1.0, 1.45, keen) + 0.6);
   vAcross = (float(gl_VertexID & 1) * 2.0 - 1.0) * vHalf;
-  vInk = ink() * mix(uGlow, 0.85, keen) * fade * sqrt(fade) * life(t) * mix(uBack, 1.0, near(p.z));
+  vInk = ink() * mix(uGlow, 0.85, keen) * fade * sqrt(fade) * life(t) * mix(uBack, 1.0, near(p.z)) * min(1.0, dawn(at.xy));
   gl_Position = clip(p.xy) + vec4(vec2(-along.y, along.x) * vAcross / uPixels * 2.0, 0.0, 0.0);
 }`,
   fragment: `${FRAGMENT}
@@ -245,7 +257,7 @@ void main() {
   p.xy = dodge(p.xy);
   float keen = aShip.z > 0.5 ? 1.0 : 0.0;
   vHeld = aShip.z > 1.5 ? 1.0 : 0.0;
-  vInk = ink() * life(uTime) * mix(0.8, 1.0, keen) * mix(uBack, 1.0, near(p.z));
+  vInk = ink() * life(uTime) * mix(0.8, 1.0, keen) * mix(uBack, 1.0, near(p.z)) * min(1.0, dawn(at.xy));
   vSize = uDot * uDpr * mix(1.0, 1.4, keen);
   gl_Position = clip(p.xy);
   gl_PointSize = vSize;
