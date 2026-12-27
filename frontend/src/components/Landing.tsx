@@ -1,10 +1,11 @@
 import type { Facts } from "@/lib/facts";
 import { Dial } from "./Dial";
+import type { ComponentProps } from "react";
 import { RedSwitch } from "./RedSwitch";
 
 const ships = (v: number) => (v < 10 ? v.toFixed(1) : Math.round(v).toString());
 
-export function Hero({ facts, onEnter }: { facts: Facts; onEnter: () => void }) {
+export function Hero({ facts, onEnter, red }: { facts: Facts; onEnter: () => void; red: ComponentProps<typeof RedSwitch> }) {
   return (
     <div className="hero">
       <section className="head">
@@ -17,7 +18,7 @@ export function Hero({ facts, onEnter }: { facts: Facts; onEnter: () => void }) 
           <Dial key={p.name} name={p.name} value={p.now} mark={p.usual} says={`${p.name}: ${ships(p.now)} ships a day last week, ${ships(p.usual)} in 2023`} />
         ))}
         <p className="key-note">Ships a day. Needle: week to {facts.week}. Triangle: 2023.</p>
-        <RedSwitch />
+        <RedSwitch key={red.visit} {...red} />
       </section>
     </div>
   );

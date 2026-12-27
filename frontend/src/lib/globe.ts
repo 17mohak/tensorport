@@ -24,6 +24,8 @@ export class Globe {
   time = 0;
   /** Days per second; 0 is paused. */
   pace = 0;
+  /** Set while something else covers it, so it stops drawing. */
+  asleep = false;
   private gl: WebGL2RenderingContext;
   private line: Program;
   private rim: Program;
@@ -273,7 +275,7 @@ export class Globe {
       this.lon = wrap(this.lon + TURN_PER_SECOND * dt);
       this.dirty = true;
     }
-    if (!this.dirty) return;
+    if (!this.dirty || this.asleep) return;
     this.dirty = false;
     this.paint();
     this.onFrame({ view: this.view(), time: this.time, dive: this.dive });

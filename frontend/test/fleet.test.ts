@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { ENGINES, EARTH_NM, Fleet, placeOn, toEarth, type V3 } from "../src/lib/chaos/fleet.ts";
+import { namer } from "../src/lib/chaos/names.ts";
 import { readLanes, readRun } from "../src/lib/data.ts";
 
 const file = (name: string) => new Uint8Array(readFileSync(new URL("../public/data/" + name, import.meta.url))).buffer as ArrayBuffer;
@@ -84,4 +85,12 @@ test("ships far from a strike take no notice, and a strike on dry land shuts not
   fleet.step(5, Infinity);
   assert.equal(fleet.strike(toEarth(90, 48), R, 30).lanes.size, 0);
   assert.equal(fleet.closures.length + fleet.undecided, 0);
+});
+
+test("places are named after the strait, else the port, else their position", () => {
+  const nameOf = namer(JSON.parse(readFileSync(new URL("../public/data/world.json", import.meta.url), "utf8")), normal);
+  assert.equal(nameOf(toEarth(32.5, 30.5)), "Suez Canal");
+  assert.equal(nameOf(toEarth(-5.6, 36)), "Gibraltar Strait");
+  assert.match(nameOf(toEarth(-46.3, -24)), /^Near /);
+  assert.equal(nameOf(toEarth(-30.2, 0.4)), "0° N, 30° W");
 });

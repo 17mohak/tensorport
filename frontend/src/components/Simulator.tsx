@@ -1,25 +1,30 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EngineOffline, linkFor, loadLive, loadNow, loadRange, loadRun, loadStatics, parseLink, type Ask, type Live, type Now, type Range, type Run, type Target } from "@/lib/data";
 import { date, mean } from "@/lib/format";
 import { Globe, type Frame } from "@/lib/globe";
 import { sums } from "@/lib/money";
-import { project } from "@/lib/project";
+import { project, RAD } from "@/lib/project";
 import { ALL_TYPES } from "@/lib/ships";
 import type { Facts } from "@/lib/facts";
 import { Bezel, type BezelHandle } from "./Bezel";
 import { Controls } from "./Controls";
 import { Figures, type Move } from "./Figures";
 import { Hero, Proof } from "./Landing";
+import { tooSmall } from "./RedSwitch";
 import { ShipCard } from "./ShipCard";
 import { Legend } from "./Legend";
 import { Timeline } from "./Timeline";
 import { burnSums, Today } from "./Today";
 import { Workings } from "./Workings";
 
-type Stage = "landing" | "diving" | "live" | "leaving";
+type Stage = "landing" | "diving" | "live" | "leaving" | "chaos";
+/** Fetched only once someone turns the key. */
+const Chaos = dynamic(() => import("./Chaos"), { ssr: false });
+const inChaos = () => new URLSearchParams(location.search).get("view") === "chaos";
 /** How far into the dive the panels start building themselves round the map. */
 const PANELS_AT = 0.7;
 const FACING = 30; // the longitude live mode opens on, with Africa in the middle
@@ -69,6 +74,10 @@ export function Simulator({ facts }: { facts: Facts }) {
   const [leg, setLeg] = useState<{ key: string; ship: number } | null>(null);
   const [copied, setCopied] = useState(false);
   const wanted = useRef(0);
+  /** Ordinary traffic, for chaos mode, from when the key is turned. */
+  const [armed, setArmed] = useState<Run | null>(null);
+  const [fuse, setFuse] = useState<string | null>(null);
+  const [visits, setVisits] = useState(0); // the cover is shut again after each one
 
   // keep the last frame's details where the drawing loop can reach them without a render
   const runNow = useRef<Run | null>(null);
@@ -156,10 +165,14 @@ export function Simulator({ facts }: { facts: Facts }) {
     const resize = new ResizeObserver(() => globe.current?.resize());
     loadStatics().then((data) => {
       if (gone || !canvas.current) return;
-      const direct = location.search !== "";
+      const chaos = inChaos() && !tooSmall(), direct = location.search !== "" && !inChaos();
       globe.current = new Globe(canvas.current, data.lanes, data.coast, still, !direct, place);
       if (direct) moveTo("live");
-      else delete document.documentElement.dataset.direct; // left over when someone came by a shared link first
+      else if (chaos) {
+        moveTo("chaos");
+        globe.current.asleep = true;
+        loadRun({ kind: "normal" }, data.ready, data.lanes).then((r) => !gone && setArmed(r), () => {});
+      } else delete document.documentElement.dataset.direct; // left over when someone came by a shared link first
       resize.observe(canvas.current);
       setStatics(data);
       const link = parseLink(location.search);
@@ -227,6 +240,38 @@ export function Simulator({ facts }: { facts: Facts }) {
     requestAnimationFrame(wait);
   }, [moveTo]);
 
+  const arm = useCallback(() => {
+    setFuse(null);
+    if (statics) loadRun({ kind: "normal" }, statics.ready, statics.lanes).then(setArmed, () => setFuse("Its data did not load."));
+  }, [statics]);
+
+  const ignite = useCallback(() => {
+    if (stageNow.current !== "landing") return;
+    scrollTo(0, 0);
+    moveTo("chaos");
+  }, [moveTo]);
+
+  /** Out of chaos mode, back to the landing page. */
+  const putOut = useCallback(() => {
+    delete document.documentElement.dataset.direct;
+    setArmed(null);
+    setVisits((v) => v + 1);
+    if (globe.current) {
+      globe.current.asleep = false;
+      globe.current.redraw();
+    }
+    moveTo("landing");
+  }, [moveTo]);
+
+  /** Where the landing page's globe stands now. It stops there, and chaos mode's globe takes over. */
+  const stand = useCallback(() => {
+    const g = globe.current;
+    if (!g || g.asleep) return null;
+    const v = g.view();
+    g.asleep = true;
+    return { lon: v.lon / RAD, lat: v.lat / RAD, scale: v.scale, x: v.shiftX, y: v.shiftY };
+  }, []);
+
   const leave = useCallback(() => {
     if (!globe.current || !statics || stageNow.current === "landing" || stageNow.current === "leaving") return;
     delete document.documentElement.dataset.direct;
@@ -240,8 +285,14 @@ export function Simulator({ facts }: { facts: Facts }) {
   // the browser's back and forward buttons fly the same way
   useEffect(() => {
     const travel = () => {
+      if (stageNow.current === "chaos") putOut();
       if (location.search === "") return leave();
       if (!statics || !globe.current) return;
+      if (inChaos()) {
+        if (tooSmall()) return;
+        arm();
+        return ignite();
+      }
       const link = parseLink(location.search);
       if (stageNow.current === "landing") {
         moveTo("diving");
@@ -252,7 +303,7 @@ export function Simulator({ facts }: { facts: Facts }) {
     };
     addEventListener("popstate", travel);
     return () => removeEventListener("popstate", travel);
-  }, [leave, moveTo, open, statics]);
+  }, [arm, ignite, leave, moveTo, open, putOut, statics]);
 
   const ask = useMemo(() => (target.kind === "ask" ? target.ask : null), [target]);
 
@@ -408,7 +459,10 @@ export function Simulator({ facts }: { facts: Facts }) {
         )}
       </div>
 
-      <div className="landing" inert={stage !== "landing"}><Hero facts={facts} onEnter={enter} /></div>
+      <div className="landing" inert={stage !== "landing"}><Hero facts={facts} onEnter={enter} red={{
+        visit: visits, onArm: arm, trouble: fuse,
+        onFire: () => { history.pushState(null, "", "?view=chaos"); ignite(); },
+      }} /></div>
       {inLive && <h1 className="unseen">Live map</h1>}
       <div className="panels" inert={!inLive}>
       <Controls world={statics?.world ?? null} live={live} target={target} run={run} busy={busy} trouble={trouble} hover={hover}
@@ -428,6 +482,11 @@ export function Simulator({ facts }: { facts: Facts }) {
       <Workings title="What keeping out of the Red Sea costs each day" {...burnSums(now)}
         from="Worked out by the model for one average day. The range comes from two real counts: what the Cape gained and what Bab el-Mandeb lost since 2023." close={() => setWorking(false)} />
     ))}
+    {armed && statics && (
+      <Chaos world={statics.world} lanes={statics.lanes} run={armed} lit={stage === "chaos"} from={stand}
+        onTrouble={(why) => { setFuse(why); setArmed(null); if (stageNow.current === "chaos") { history.replaceState(null, "", location.pathname); putOut(); } }}
+        onLeave={() => { history.pushState(null, "", location.pathname); putOut(); }} />
+    )}
     {stage === "landing" && <Proof facts={facts} onEnter={enter} />}
     </>
   );

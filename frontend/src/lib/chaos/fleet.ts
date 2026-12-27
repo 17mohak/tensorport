@@ -276,8 +276,11 @@ export class Fleet {
       type: this.run.shipType[o.ship], keepsOut: this.run.shipStaysOut[o.ship] === 1, departs, knots: o.knots, usual, root: usual.node[usual.node.length - 2],
       track: usual, from: 0, since: departs, stop: Infinity, until: 0, sailed: 0, stood: 0, turned: false, waits: false, queued: false, gone: false, line: [], extra: null,
     };
-    if (this.closures.length && this.blocked(v, 0) && !this.leavePort(v)) return;
     this.at.push(v);
+    if (this.closures.length && this.blocked(v, 0)) {
+      v.since = Infinity; // stays in port until it has worked out what to do
+      this.ask(v);
+    }
   }
 
   /** The mile a ship has reached, without running past a stop. */
@@ -343,6 +346,7 @@ export class Fleet {
 
   /** Before sailing: take the detour, wait in port, or do not sail at all. */
   private leavePort(v: Voyage): boolean {
+    v.since = v.departs;
     if (!this.blocked(v, 0)) {
       v.since = Math.max(this.now, v.departs);
       this.book(v);
@@ -473,7 +477,8 @@ export class Fleet {
       this.ask(v);
     }
     // whoever is nearest the trouble decides first
-    this.queue.sort((a, b) => b.stop - this.mile(b) - (a.stop - this.mile(a)));
+    const far = (v: Voyage) => Math.min(1e6, v.stop - this.mile(v));
+    this.queue.sort((a, b) => far(b) - far(a));
     return c;
   }
 

@@ -1,22 +1,59 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-const NOTES = ["Please leave the cover down.", "Put it back.", "Now you have turned the key.", "Not connected. Yet."];
+const NOTES = ["Please leave the cover down.", "Put it back.", "Hold the button down.", "Keep holding."];
+const HOLD = 1300; // milliseconds, as long as the ring takes to fill
+/** Phones and tablets cannot draw it fast enough. */
+export const tooSmall = () => matchMedia("(max-width: 899px) and (pointer: coarse)").matches;
 
-/** Where chaos mode will live, and the only red thing in TensorPort. For now the button does nothing and says so. */
-export function RedSwitch() {
-  const [step, setStep] = useState(0); // 0 covered, 1 open, 2 key turned, 3 pressed
+type Props = { visit: number; onArm: () => void; onFire: () => void; trouble: string | null };
+
+/** The way into chaos mode, and the only red thing in TensorPort: lift the cover, turn the key, hold the button. */
+export function RedSwitch({ onArm, onFire, trouble }: Props) {
+  const [step, setStep] = useState(0); // 0 covered, 1 open, 2 key turned, 3 held down
+  const [small, setSmall] = useState(false);
+  const wait = useRef(0);
+  useEffect(() => () => clearTimeout(wait.current), []);
+
+  const turn = () => {
+    if (step > 1) return setStep(1);
+    if (tooSmall()) return setSmall(true);
+    setStep(2);
+    onArm();
+  };
+  const fire = () => {
+    wait.current = 0;
+    onFire();
+  };
+  const press = () => {
+    if (step !== 2 || trouble) return;
+    setStep(3);
+    wait.current = window.setTimeout(fire, HOLD);
+  };
+  const release = () => {
+    if (!wait.current) return;
+    clearTimeout(wait.current);
+    wait.current = 0;
+    setStep(2);
+  };
+  const key = (e: React.KeyboardEvent) => e.key === " " || e.key === "Enter";
   return (
     <div className="switch">
-      <div className="unit" data-open={step > 0 || undefined} data-armed={step > 1 || undefined}>
-        <button type="button" className="key" disabled={!step} aria-label={step > 1 ? "Turn the key back" : "Turn the key"} onClick={() => setStep(step > 1 ? 1 : 2)} />
-        <button type="button" className="push" disabled={step < 2} aria-label="Press the red button" onClick={() => setStep(3)} />
+      <div className="unit" data-open={step > 0 || undefined} data-armed={step > 1 || undefined} data-held={step > 2 || undefined}>
+        <button type="button" className="key" disabled={!step} aria-label={step > 1 ? "Turn the key back" : "Turn the key"} onClick={turn} />
+        <button type="button" className="push" disabled={step < 2} aria-label="Hold the red button"
+          onPointerDown={(e) => e.button === 0 && press()} onPointerUp={release} onPointerLeave={release} onPointerCancel={release} onBlur={release}
+          onKeyDown={(e) => { if (key(e)) { e.preventDefault(); if (!e.repeat) press(); } }} onKeyUp={(e) => key(e) && release()}
+          onContextMenu={(e) => e.preventDefault()}
+          onClick={(e) => e.detail === 0 && step === 2 && !trouble && fire() /* a screen reader can press but not hold */}>
+          <svg viewBox="0 0 44 44" aria-hidden><circle cx="22" cy="22" r="20" pathLength={1} /></svg>
+        </button>
         <button type="button" className="cover" aria-expanded={step > 0} aria-label={step ? "Close the red cover" : "Lift the red cover"} onClick={() => setStep(step ? 0 : 1)}>
           <span className="front" /><span className="lip" />
         </button>
       </div>
-      <p aria-live="polite">{NOTES[step]}</p>
+      <p aria-live="polite">{small ? "This part needs a laptop." : trouble ?? NOTES[step]}</p>
     </div>
   );
 }
