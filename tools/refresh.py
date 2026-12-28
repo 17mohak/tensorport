@@ -14,6 +14,7 @@ from fetch_data import TYPES, every_row, query  # noqa: E402
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend", "src", "main", "resources", "data")
 GATES = 28
 AGAIN = 35  # days
+PATIENCE = 4  # refusals before a query is given up: there is a download or a last copy to use instead
 # The whole of Daily_Chokepoints_Data as one file, kept ready by PortWatch's site; it costs the query service nothing.
 EXPORT = ("https://hub.arcgis.com/api/v3/datasets/3da2b9ca97684916b75c4013f95d18ab_0/downloads/data"
           "?format=csv&spatialRefId=4326&where=1%3D1")
@@ -52,7 +53,7 @@ def exported(since, before, tries=6):
 
 def recent(since, before):
     try:
-        return every_row("Daily_Chokepoints_Data", at_once=1, where=f"date>=DATE '{since}'",
+        return every_row("Daily_Chokepoints_Data", at_once=1, patience=PATIENCE, where=f"date>=DATE '{since}'",
                          outFields="date,portid," + ",".join("n_" + t for t in TYPES))
     except Exception as e:
         print("the query did not get through, using the download:", repr(e), flush=True)
@@ -93,7 +94,7 @@ def transits():
 
 def in_force():
     out = []
-    for f in query("portwatch_disruptions_database", where="eventtype='OT' AND todate IS NULL", outFields="eventid,fromdate")["features"]:
+    for f in query("portwatch_disruptions_database", PATIENCE, where="eventtype='OT' AND todate IS NULL", outFields="eventid,fromdate")["features"]:
         a = f["attributes"]
         if a["eventid"] in KNOWN:
             gate, name = KNOWN[a["eventid"]]

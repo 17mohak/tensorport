@@ -18,11 +18,11 @@ TYPES = ("container", "dry_bulk", "general_cargo", "roro", "tanker")
 WINDOWS = {"calls_2023": ("2023-01-01", "2023-10-31"), "calls_2025": ("2025-03-01", "2026-02-28")}
 
 
-def query(service, **params):
+def query(service, patience=12, **params):
     body = {"where": "1=1", "outFields": "*", "returnGeometry": "false", "f": "json", **params}
     data = urllib.parse.urlencode(body).encode()
     error, tries, busy = None, 0, 0
-    while tries < 5 and busy < 12:
+    while tries < 5 and busy < patience:
         try:
             with urllib.request.urlopen(PORTWATCH + service + "/FeatureServer/0/query", data, timeout=60) as r:
                 out = json.load(r)
@@ -33,7 +33,7 @@ def query(service, **params):
             error, code = e, getattr(e, "code", None)
         if code == 429:  # everyone's requests share one allowance, counted by the minute
             busy += 1
-            if busy < 12:
+            if busy < patience:
                 print("PortWatch is busy, waiting a minute or so", flush=True)
                 time.sleep(random.uniform(61, 90))  # not the same point of every minute
             continue
@@ -42,10 +42,10 @@ def query(service, **params):
     raise error
 
 
-def every_row(service, at_once=6, **params):
-    total = query(service, returnCountOnly="true", **params)["count"]
+def every_row(service, at_once=6, patience=12, **params):
+    total = query(service, patience, returnCountOnly="true", **params)["count"]
     with ThreadPoolExecutor(at_once) as pool:
-        pages = pool.map(lambda o: query(service, resultOffset=o, resultRecordCount=1000,
+        pages = pool.map(lambda o: query(service, patience, resultOffset=o, resultRecordCount=1000,
                                          orderByFields="ObjectId", **params)["features"], range(0, total, 1000))
         rows = [f["attributes"] for page in pages for f in page]
     if len(rows) != total:

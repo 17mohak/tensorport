@@ -33,8 +33,9 @@ class Busy(unittest.TestCase):
         self.assertEqual(sleep.call_count, 11)
 
     def test_then_takes_the_download(self, sleep, _):
-        with answers(*[BUSY] * 12), mock.patch("refresh.download", return_value=CSV):
+        with answers(*[BUSY] * refresh.PATIENCE), mock.patch("refresh.download", return_value=CSV):
             rows = refresh.recent(SINCE, HELD)
+        self.assertEqual(sleep.call_count, refresh.PATIENCE - 1)  # minutes, not a quarter of an hour
         self.assertEqual([(r["date"], r["portid"], r["n_tanker"]) for r in rows], [("2026-12-20", "chokepoint28", "6")])
 
     def test_waits_for_the_download_to_be_made(self, sleep, _):
