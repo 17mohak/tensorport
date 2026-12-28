@@ -11,6 +11,7 @@ jobs:
         with: { distribution: temurin, java-version: 21, cache: maven }
       - run: sh ./mvnw -q test
         working-directory: backend
+      - run: python3 -m unittest discover -s tools
   web:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: frontend } }

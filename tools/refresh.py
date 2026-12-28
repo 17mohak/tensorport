@@ -3,10 +3,10 @@
     python tools/refresh.py
 
 Standard library only. Reads PortWatch from five weeks before the last day already held, because it revises recent
-days, and checks that every chokepoint is there on every day before anything is written. Waves, storms and the list of
+days. If its query service stays busy, the same days come from its prepared download of the whole table. Then checks that every chokepoint is there on every day before anything is written. Waves, storms and the list of
 disruptions are extras: if one source does not answer, its last copy stays, with its own date.
 """
-import csv, datetime as dt, gzip, io, json, os, sys, urllib.request
+import csv, datetime as dt, gzip, io, json, os, sys, time, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fetch_data import TYPES, every_row, query  # noqa: E402
@@ -14,12 +14,49 @@ from fetch_data import TYPES, every_row, query  # noqa: E402
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend", "src", "main", "resources", "data")
 GATES = 28
 AGAIN = 35  # days
+# The whole of Daily_Chokepoints_Data as one file, kept ready by PortWatch's site; it costs the query service nothing.
+EXPORT = ("https://hub.arcgis.com/api/v3/datasets/3da2b9ca97684916b75c4013f95d18ab_0/downloads/data"
+          "?format=csv&spatialRefId=4326&where=1%3D1")
 KNOWN = {1000000: (4, "Red Sea"), 10000004: (6, "Strait of Hormuz")}  # as in Live.java
 
 
 def get(url):
     with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "tensorport"}), timeout=60) as r:
         return json.load(r)
+
+
+def download(url):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "tensorport"}), timeout=180) as r:
+        return r.read().decode("utf-8-sig")
+
+
+def exported(since, before, tries=6):
+    """The rows from `since` on, out of the download. Raises if it has not caught up with `before`, the last day held."""
+    for attempt in range(tries):
+        text = download(EXPORT)
+        if text.startswith("date,"):
+            break
+        if attempt == tries - 1:  # the site answers with a note while it is still making the file
+            raise RuntimeError("PortWatch's download is not ready: " + text[:200])
+        time.sleep(30)
+    rows = []
+    for r in csv.DictReader(io.StringIO(text)):
+        r["date"] = r["date"][:10].replace("/", "-")
+        if r["date"] >= since.isoformat():
+            rows.append(r)
+    newest = max((r["date"] for r in rows), default="nothing")
+    if not rows or newest < before:
+        raise RuntimeError(f"PortWatch's download is older than the counts held: {newest}, not {before}")
+    return rows
+
+
+def recent(since, before):
+    try:
+        return every_row("Daily_Chokepoints_Data", at_once=1, where=f"date>=DATE '{since}'",
+                         outFields="date,portid," + ",".join("n_" + t for t in TYPES))
+    except Exception as e:
+        print("the query did not get through, using the download:", repr(e), flush=True)
+        return exported(since, before)
 
 
 def merge(held, rows):
@@ -41,8 +78,7 @@ def transits():
         held = {(r[0], int(r[1])): [int(v) for v in r[2:]] for r in list(csv.reader(f))[1:]}
     before = max(d for d, _ in held)
     since = dt.date.fromisoformat(before) - dt.timedelta(days=AGAIN)
-    days = merge(held, every_row("Daily_Chokepoints_Data", at_once=1, where=f"date>=DATE '{since}'",
-                                 outFields="date,portid," + ",".join("n_" + t for t in TYPES)))
+    days = merge(held, recent(since, before))
     text = io.StringIO()
     text.write("date,chokepoint," + ",".join(TYPES) + "\n")
     for (d, g), v in sorted(held.items()):

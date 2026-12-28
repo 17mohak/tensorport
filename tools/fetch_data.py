@@ -4,7 +4,7 @@
 
 Standard library only. See NOTICE.md for sources and terms.
 """
-import json, os, sys, time, urllib.parse, urllib.request
+import json, os, random, sys, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 PORTWATCH = "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/"
@@ -33,8 +33,9 @@ def query(service, **params):
             error, code = e, getattr(e, "code", None)
         if code == 429:  # everyone's requests share one allowance, counted by the minute
             busy += 1
-            print("PortWatch is busy, waiting a minute", flush=True)
-            time.sleep(62)
+            if busy < 12:
+                print("PortWatch is busy, waiting a minute or so", flush=True)
+                time.sleep(random.uniform(61, 90))  # not the same point of every minute
             continue
         tries += 1
         time.sleep(tries)
