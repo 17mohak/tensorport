@@ -23,6 +23,10 @@ import { Tour, type Step } from "./Tour";
 import { burnSums, Today } from "./Today";
 import { Workings } from "./Workings";
 
+declare global {
+  interface Window { mohakTrack?: (action: string) => void } // from mohak.codes/t.js, see layout.tsx
+}
+
 type Stage = "landing" | "diving" | "live" | "leaving" | "chaos";
 /** Fetched only once someone turns the key. */
 const Chaos = dynamic(() => import("./Chaos"), { ssr: false });
@@ -159,6 +163,7 @@ export function Simulator({ facts }: { facts: Facts }) {
       setPace(still ? 0 : r.closed.length ? 2 : 1);
       if (next.kind === "ask" && !r.range)
         loadRange(next.ask).then((x) => x && turn === wanted.current && setRange({ key: r.key, range: x }));
+      return true;
     } catch (e) {
       if (turn !== wanted.current) return;
       setTrouble(e instanceof EngineOffline
@@ -252,7 +257,7 @@ export function Simulator({ facts }: { facts: Facts }) {
     if (!statics) return;
     // someone who goes ahead of the tour is not told it is an ordinary day: it catches up, or bows out
     setTour((t) => (t !== 1 || next.kind === "normal" ? t : next.kind === "ask" && keyOf(next.ask) === keyOf(FIRST) ? 2 : 0));
-    open(next, statics, null, null);
+    open(next, statics, null, null).then((shown) => shown && next.kind !== "normal" && window.mohakTrack?.(next.kind === "ask" ? "closed" : "replayed"));
   }, [open, statics]);
 
   const enter = useCallback(() => {

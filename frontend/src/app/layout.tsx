@@ -38,18 +38,18 @@ d.boot="wait";
 setTimeout(function(){delete d.boot},9000);
 })()`;
 
-/** One anonymous "someone was here" per visit on the public address, without cookies. Shown in the owner's dashboard. */
-const VISIT = `if(["${new URL(SITE).hostname}","notfornavigation.mohak.codes"].includes(location.hostname)&&!navigator.webdriver&&navigator.sendBeacon)navigator.sendBeacon("https://mohak.goatcounter.com/count?"+new URLSearchParams({p:"visit navigation",t:"visit navigation",e:"true",r:document.referrer,s:[screen.width,screen.height,devicePixelRatio||1].join(",")}))`;
-
 export const viewport: Viewport = { themeColor: "#000000" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" className={`${cockpit.variable} ${hull.variable}`} suppressHydrationWarning>
-      <head><script dangerouslySetInnerHTML={{ __html: START }} /></head>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: START }} />
+        {/* visits without cookies, read in the owner's dashboard */}
+        <script async src="https://mohak.codes/t.js" data-project="navigation" />
+      </head>
       <body>
         {children}
-        <script dangerouslySetInnerHTML={{ __html: VISIT }} />
       </body>
     </html>
   );
