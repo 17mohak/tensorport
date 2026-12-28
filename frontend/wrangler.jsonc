@@ -3,6 +3,9 @@
   "name": "not-for-navigation",
   "compatibility_date": "2026-12-17",
   "workers_dev": false,
-  "routes": [{ "pattern": "notfornavigation.mohak.codes", "custom_domain": true }],
+  "routes": [
+    { "pattern": "nfn.mohak.codes", "custom_domain": true },
+    { "pattern": "notfornavigation.mohak.codes", "custom_domain": true }
+  ],
   "assets": { "directory": "./out", "not_found_handling": "404-page" }
 }

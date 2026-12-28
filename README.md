@@ -1,14 +1,14 @@
-<a href="https://notfornavigation.mohak.codes"><img src="docs/readme/landing.webp" width="100%" alt="The opening screen. Beside the question If a chokepoint closes, what does it cost, a globe turns in a compass ring. Below are four gauges of real ship counts and a red covered switch labelled Please leave the cover down."></a>
+<a href="https://nfn.mohak.codes"><img src="docs/readme/landing.webp" width="100%" alt="The opening screen. Beside the question If a chokepoint closes, what does it cost, a globe turns in a compass ring. Below are four gauges of real ship counts and a red covered switch labelled Please leave the cover down."></a>
 
 <h1 align="center">Not for Navigation</h1>
 
 <p align="center"><b>Close a shipping chokepoint. Watch the world's ships find another way. Get the bill.</b></p>
 
 <p align="center">
-<a href="https://notfornavigation.mohak.codes"><b>Open it</b></a> ·
-<a href="https://notfornavigation.mohak.codes/?view=map&close=1&days=30">Close Suez for 30 days</a> ·
-<a href="https://notfornavigation.mohak.codes/model/">How wrong is it?</a> ·
-<a href="https://notfornavigation.mohak.codes/story/">How it was built</a>
+<a href="https://nfn.mohak.codes"><b>Open it</b></a> ·
+<a href="https://nfn.mohak.codes/?view=map&close=1&days=30">Close Suez for 30 days</a> ·
+<a href="https://nfn.mohak.codes/model/">How wrong is it?</a> ·
+<a href="https://nfn.mohak.codes/story/">How it was built</a>
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@ The globe does not cut to a map. It unrolls into one, ships and all. There is no
 
 ## Suez, shut for 30 days
 
-<a href="https://notfornavigation.mohak.codes/?view=map&close=1&days=30"><img src="docs/readme/suez.webp" width="100%" alt="The live map with the Suez Canal closed. Ships crowd the route round the Cape of Good Hope, and a panel adds up the cost."></a>
+<a href="https://nfn.mohak.codes/?view=map&close=1&days=30"><img src="docs/readme/suez.webp" width="100%" alt="The live map with the Suez Canal closed. Ships crowd the route round the Cape of Good Hope, and a panel adds up the cost."></a>
 
 | | Estimate | Range |
 |---|---:|---:|

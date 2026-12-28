@@ -13,7 +13,7 @@ It publishes only once two secrets exist in the repository's settings, under Sec
 | `CLOUDFLARE_API_TOKEN` | A token made from Cloudflare's "Edit Cloudflare Workers" template, for this account and the domain's zone |
 | `CLOUDFLARE_ACCOUNT_ID` | Shown on the account's Workers page |
 
-The address, notfornavigation.mohak.codes, is set in `frontend/wrangler.jsonc` and in `frontend/src/lib/name.ts`, which links and preview images use. The domain must be in the same Cloudflare account; the first deploy creates the DNS record. Cloudflare serves static files free and without a traffic limit; the free plan allows 20,000 files of up to 25 MiB, and this uses about 220 files, the largest under 1 MiB.
+The address, nfn.mohak.codes (and the longer notfornavigation.mohak.codes, which still works), is set in `frontend/wrangler.jsonc` and in `frontend/src/lib/name.ts`, which links and preview images use. The domain must be in the same Cloudflare account; the first deploy creates the DNS record. Cloudflare serves static files free and without a traffic limit; the free plan allows 20,000 files of up to 25 MiB, and this uses about 220 files, the largest under 1 MiB.
 
 GitHub switches off scheduled jobs in a public repository after 60 days without a commit. If the page's counts go stale, look there first.
 
